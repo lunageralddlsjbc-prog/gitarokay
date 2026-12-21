@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/song.dart';
 import '../providers/settings_provider.dart';
 import '../services/chord_database.dart';
 import '../services/chordpro_parser.dart';
+import '../services/smart_paste_converter.dart';
 import '../services/song_repository.dart';
 import '../services/transposer.dart';
 import '../services/youtube_utils.dart';
@@ -48,7 +50,6 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   bool _showAudio = true;
   String? _localAudioPath;
 
-  // Recorder state
   bool _recorderMode = false;
   int _currentPlaybackSeconds = 0;
   final List<RecordedChord> _recordedChords = [];
@@ -76,6 +77,116 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
     super.dispose();
   }
 
+  bool _isBodyEmpty(ParsedSong song) {
+    if (song.mode == ParseMode.timeline) {
+      return song.timelineChords.isEmpty;
+    }
+    if (song.sections.isEmpty) return true;
+    return song.sections.every((section) =>
+        section.lines.isEmpty ||
+        section.lines.every(
+            (line) => line.text.trim().isEmpty && line.chords.isEmpty));
+  }
+
+  Future<void> _pasteLyricsFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (data == null || data.text == null || data.text!.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Clipboard is empty')),
+        );
+      }
+      return;
+    }
+
+    final input = data.text!;
+    final converted = SmartPasteConverter.convert(input);
+    final rawBody = converted ?? input;
+
+    final body = _stripMetadata(rawBody);
+    if (body.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nothing to paste after cleaning')),
+        );
+      }
+      return;
+    }
+
+    final meta = _extractMetadata(_song.content);
+    final updatedContent =
+        meta.trim().isEmpty ? body : '${meta.trim()}\n\n$body';
+
+    final updated = _song.copyWith(
+      content: updatedContent,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+
+    await widget.repository.save(updated);
+    if (mounted) {
+      setState(() {
+        _song = updated;
+        _parsed = ChordProParser.parse(updated.content);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(converted != null
+              ? 'Pasted & converted to ChordPro'
+              : 'Pasted into song'),
+        ),
+      );
+    }
+  }
+
+  String _extractMetadata(String content) {
+    final metaLines = <String>[];
+    for (final line in content.split('\n')) {
+      final t = line.trim();
+      if (t.startsWith('{') && t.endsWith('}')) {
+        final inner = t.substring(1, t.length - 1).trim();
+        final key = inner.split(':').first.trim().toLowerCase();
+        if (const [
+          'title',
+          'artist',
+          'key',
+          'capo',
+          'tempo',
+          'youtube',
+          'local_audio',
+          'local-audio',
+        ].contains(key)) {
+          metaLines.add(t);
+        }
+      }
+    }
+    return metaLines.join('\n');
+  }
+
+  String _stripMetadata(String content) {
+    final out = <String>[];
+    for (final line in content.split('\n')) {
+      final t = line.trim();
+      if (t.startsWith('{') && t.endsWith('}')) {
+        final inner = t.substring(1, t.length - 1).trim();
+        final key = inner.split(':').first.trim().toLowerCase();
+        if (const [
+          'title',
+          'artist',
+          'key',
+          'capo',
+          'tempo',
+          'youtube',
+          'local_audio',
+          'local-audio',
+        ].contains(key)) {
+          continue;
+        }
+      }
+      out.add(line);
+    }
+    return out.join('\n').trim();
+  }
+
   void _toggleAutoScroll() {
     setState(() {
       _autoScrollEnabled = !_autoScrollEnabled;
@@ -99,7 +210,8 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         if (mounted) setState(() => _autoScrollEnabled = false);
         return;
       }
-      _scrollController.jumpTo((current + _autoScrollSpeed * 0.6).clamp(0.0, max));
+      _scrollController
+          .jumpTo((current + _autoScrollSpeed * 0.6).clamp(0.0, max));
     });
   }
 
@@ -121,14 +233,13 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
     final newSecond = position.inSeconds;
     final changed = newSecond != _currentPlaybackSeconds;
 
-    if (changed) {
-      _currentPlaybackSeconds = newSecond;
-    }
+    if (changed) _currentPlaybackSeconds = newSecond;
 
     if (_parsed.mode == ParseMode.timeline) {
       int? activeIndex;
       for (var i = 0; i < _parsed.timelineChords.length; i++) {
-        final chordSec = timestampToSeconds(_parsed.timelineChords[i].timestamp);
+        final chordSec =
+            timestampToSeconds(_parsed.timelineChords[i].timestamp);
         if (newSecond >= chordSec) {
           activeIndex = i;
         } else {
@@ -175,6 +286,10 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           _youtubeId = extractYoutubeVideoId(_song.youtube);
           _localAudioPath =
               _song.localAudio.isNotEmpty ? _song.localAudio : null;
+        } else {
+          // Song was deleted from editor - pop back to home
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          return;
         }
         _autoScrollEnabled =
             wasEnabled && _transpose == 0 ? wasEnabled : false;
@@ -299,26 +414,28 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           _toolbar(settings, theme),
           if (_autoScrollEnabled) _speedSlider(theme),
           Expanded(
-            child: _dbLoaded
-                ? NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      if (notification is ScrollStartNotification &&
-                          notification.dragDetails != null) {
-                        _pauseForTouch();
-                      } else if (notification is ScrollEndNotification) {
-                        _scheduleResume();
-                      }
-                      return false;
-                    },
-                    child: SingleChildScrollView(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                      child: song.mode == ParseMode.timeline
-                          ? _timelineView(song, settings, theme)
-                          : _lyricView(song, settings, theme),
-                    ),
-                  )
-                : const Center(child: CircularProgressIndicator()),
+            child: !_dbLoaded
+                ? const Center(child: CircularProgressIndicator())
+                : _isBodyEmpty(song)
+                    ? _emptyBodyWidget(theme)
+                    : NotificationListener<ScrollNotification>(
+                        onNotification: (notification) {
+                          if (notification is ScrollStartNotification &&
+                              notification.dragDetails != null) {
+                            _pauseForTouch();
+                          } else if (notification is ScrollEndNotification) {
+                            _scheduleResume();
+                          }
+                          return false;
+                        },
+                        child: SingleChildScrollView(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                          child: song.mode == ParseMode.timeline
+                              ? _timelineView(song, settings, theme)
+                              : _lyricView(song, settings, theme),
+                        ),
+                      ),
           ),
           if (_recorderMode)
             ChordRecorderPanel(
@@ -330,6 +447,42 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
               onClose: _closeRecorder,
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _emptyBodyWidget(ThemeData theme) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.lyrics_outlined,
+              size: 64,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'This song has no lyrics or chords yet',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Copy lyrics or a chord sheet to your clipboard, then tap below.',
+              style: theme.textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _pasteLyricsFromClipboard,
+              icon: const Icon(Icons.content_paste),
+              label: const Text('Paste Lyrics / Chords'),
+            ),
+          ],
+        ),
       ),
     );
   }

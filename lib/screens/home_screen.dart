@@ -30,6 +30,30 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static const _keyFilters = ['All', 'C', 'G', 'D', 'Am', 'Em'];
 
+  Future<bool> _confirmDeleteDialog(Song song) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this song?'),
+        content: Text(
+          '"${song.title.isEmpty ? 'Untitled' : song.title}" will be permanently removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
   Future<void> _importFile() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -169,15 +193,33 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (selected == null) return;
 
+    // Auto-fetch captions if available
+    String? captions;
+    try {
+      captions = await YoutubeSearchService.fetchCaptions(selected.videoId);
+    } catch (_) {
+      captions = null;
+    }
+    if (!mounted) return;
+
     final now = DateTime.now().millisecondsSinceEpoch;
-    final content = '''{title: ${selected.title}}
+    final String content;
+    if (captions != null && captions.trim().isNotEmpty) {
+      content = '''{title: ${selected.title}}
 {artist: ${selected.author}}
 {youtube: ${selected.videoId}}
 {key: C}
 
-{comment: Verse}
-[C]Start writing your song here
+{comment: Auto-fetched Lyrics}
+$captions
 ''';
+    } else {
+      content = '''{title: ${selected.title}}
+{artist: ${selected.author}}
+{youtube: ${selected.videoId}}
+{key: C}
+''';
+    }
 
     final song = Song(
       id: now.toString(),
@@ -557,29 +599,54 @@ class _HomeScreenState extends State<HomeScreen> {
                     final modeLabel = parsed.mode == ParseMode.timeline
                         ? 'Chords-Only'
                         : 'Lyric+Chord';
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        title: Text(
-                          song.title.isEmpty ? 'Untitled' : song.title,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600),
+                    return Dismissible(
+                      key: ValueKey(song.id),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.red,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        subtitle: Text(
-                          '${song.artist.isEmpty ? 'Unknown artist' : song.artist}  ·  Key: ${song.key}  ·  Capo: ${song.capo}  ·  $modeLabel',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        onTap: () async {
-                          await Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => SongViewerScreen(
-                                song: song,
-                                repository: widget.repository,
+                        child: const Icon(Icons.delete, color: Colors.white),
+                      ),
+                      confirmDismiss: (direction) =>
+                          _confirmDeleteDialog(song),
+                      onDismissed: (direction) {
+                        widget.repository.delete(song.id);
+                      },
+                      child: Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          title: Text(
+                            song.title.isEmpty ? 'Untitled' : song.title,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            '${song.artist.isEmpty ? 'Unknown artist' : song.artist}  ·  Key: ${song.key}  ·  Capo: ${song.capo}  ·  $modeLabel',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => SongViewerScreen(
+                                  song: song,
+                                  repository: widget.repository,
+                                ),
                               ),
-                            ),
-                          );
-                          if (mounted) setState(() {});
-                        },
+                            );
+                            if (mounted) setState(() {});
+                          },
+                          onLongPress: () async {
+                            final confirmed = await _confirmDeleteDialog(song);
+                            if (confirmed) {
+                              await widget.repository.delete(song.id);
+                            }
+                          },
+                        ),
                       ),
                     );
                   },

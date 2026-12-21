@@ -145,6 +145,39 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  Future<void> _confirmDelete() async {
+    final existing = widget.existing;
+    if (existing == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this song?'),
+        content: Text(
+          '"${existing.title.isEmpty ? 'Untitled' : existing.title}" will be permanently removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    await widget.repository.delete(existing.id);
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
+
   Future<void> _save() async {
     final content = _contentController.text.trim();
     if (content.isEmpty) {
@@ -208,6 +241,12 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: const Icon(Icons.audio_file),
             tooltip: 'Link Local Audio',
           ),
+          if (widget.existing != null)
+            IconButton(
+              onPressed: _confirmDelete,
+              icon: const Icon(Icons.delete, color: Colors.red),
+              tooltip: 'Delete song',
+            ),
           IconButton(
             onPressed: _save,
             icon: const Icon(Icons.save),

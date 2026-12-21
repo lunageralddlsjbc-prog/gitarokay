@@ -65,4 +65,98 @@ class YoutubeSearchService {
     }
     return [];
   }
+
+  /// Fetches public YouTube closed captions (VTT) via Invidious.
+  /// Returns plain text lyrics, or null if captions are unavailable.
+  static Future<String?> fetchCaptions(String videoId) async {
+    if (videoId.isEmpty) return null;
+
+    for (final instance in _instances) {
+      try {
+        final listUri = Uri.parse('$instance/api/v1/captions/$videoId');
+        final listResp =
+            await http.get(listUri).timeout(const Duration(seconds: 4));
+        if (listResp.statusCode != 200) continue;
+
+        final listData = jsonDecode(listResp.body);
+        List<dynamic>? captions;
+        if (listData is Map && listData['captions'] is List) {
+          captions = listData['captions'] as List;
+        } else if (listData is List) {
+          captions = listData;
+        }
+        if (captions == null || captions.isEmpty) continue;
+
+        String? chosenLabel;
+        for (final c in captions) {
+          if (c is Map) {
+            final lang = c['language_code']?.toString().toLowerCase() ?? '';
+            if (lang.startsWith('en')) {
+              chosenLabel = c['label']?.toString();
+              break;
+            }
+          }
+        }
+        if (chosenLabel == null && captions.first is Map) {
+          chosenLabel = (captions.first as Map)['label']?.toString();
+        }
+        if (chosenLabel == null || chosenLabel.isEmpty) continue;
+
+        final capUri = Uri.parse(
+            '$instance/api/v1/captions/$videoId?label=${Uri.encodeComponent(chosenLabel)}');
+        final capResp =
+            await http.get(capUri).timeout(const Duration(seconds: 6));
+        if (capResp.statusCode != 200) continue;
+
+        final parsed = _parseVtt(capResp.body);
+        if (parsed.trim().isNotEmpty) return parsed;
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  static String _parseVtt(String vtt) {
+    final lines = vtt.split('\n');
+    final out = <String>[];
+    bool inCaption = false;
+    final buffer = StringBuffer();
+
+    void flush() {
+      if (buffer.isEmpty) return;
+      final clean = buffer
+          .toString()
+          .replaceAll(RegExp(r'<[^>]*>'), '')
+          .replaceAll(RegExp(r'\{[^}]*\}'), '')
+          .trim();
+      if (clean.isNotEmpty) out.add(clean);
+      buffer.clear();
+    }
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.contains('-->')) {
+        flush();
+        inCaption = true;
+        continue;
+      }
+      if (trimmed.startsWith('WEBVTT') ||
+          trimmed.startsWith('Kind:') ||
+          trimmed.startsWith('Language:') ||
+          trimmed.startsWith('NOTE') ||
+          trimmed.startsWith('STYLE') ||
+          RegExp(r'^\d+$').hasMatch(trimmed) ||
+          trimmed.isEmpty) {
+        continue;
+      }
+      if (inCaption) {
+        if (buffer.isNotEmpty) buffer.write(' ');
+        buffer.write(trimmed);
+      }
+    }
+    flush();
+
+    return out.join('\n');
+  }
 }
