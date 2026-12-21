@@ -89,9 +89,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
     final input = data.text!;
     final converted = SmartPasteConverter.convert(input);
-    final text = converted ?? input;
-
-    _contentController.text = text;
+    _contentController.text = converted ?? input;
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -111,59 +109,65 @@ class _EditorScreenState extends State<EditorScreen> {
 
     if (rawTitle.isEmpty && videoId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Enter a title or link YouTube first')),
+        const SnackBar(content: Text('Enter a title or link YouTube first')),
       );
       return;
     }
 
     setState(() => _fetchingLyrics = true);
 
-    final parsed = ChordProParser.parse(_contentController.text);
-    final key = parsed.key.isNotEmpty ? parsed.key : 'C';
-
-    final result = await LyricsChordFetcher.fetchWithFallback(
+    final fetch = await LyricsChordFetcher.fetchChordSheetWithFallback(
       rawTitle: rawTitle.isEmpty ? 'Unknown Song' : rawTitle,
       author: artist.isEmpty ? null : artist,
       videoId: videoId,
-      key: key,
       captionsFetcher: YoutubeSearchService.fetchCaptions,
     );
 
     if (!mounted) return;
     setState(() => _fetchingLyrics = false);
 
-    if (result != null && result.hasLyrics) {
-      if (_titleController.text.trim().isEmpty) {
-        _titleController.text = result.trackName;
-      }
-      if (_artistController.text.trim().isEmpty) {
-        _artistController.text = result.artist;
-      }
-
-      final metaBuffer = StringBuffer();
-      metaBuffer.writeln('{title: ${result.trackName}}');
-      metaBuffer.writeln('{artist: ${result.artist}}');
-      if (videoId != null) metaBuffer.writeln('{youtube: $videoId}');
-      metaBuffer.writeln('{key: $key}');
-      metaBuffer.writeln();
-      metaBuffer.write(result.chordProBody ?? result.lyrics!);
-
-      _contentController.text = metaBuffer.toString();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fetched lyrics from ${result.source}')),
-        );
-      }
-    } else {
+    if (fetch == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('No lyrics found. Try pasting manually.'),
+            content: Text('No lyrics or chord sheet found online.'),
           ),
         );
       }
+      return;
+    }
+
+    if (_titleController.text.trim().isEmpty) {
+      _titleController.text = fetch.trackName;
+    }
+    if (_artistController.text.trim().isEmpty) {
+      _artistController.text = fetch.artist;
+    }
+
+    final key = fetch.key ?? 'C';
+    final metaBuffer = StringBuffer();
+    metaBuffer.writeln('{title: ${fetch.trackName}}');
+    metaBuffer.writeln('{artist: ${fetch.artist}}');
+    if (videoId != null) metaBuffer.writeln('{youtube: $videoId}');
+    metaBuffer.writeln('{key: $key}');
+    metaBuffer.writeln();
+
+    if (fetch.status == ChordFetchStatus.chordSheet &&
+        fetch.chordSheetText != null) {
+      metaBuffer.write(fetch.chordSheetText!);
+    } else if (fetch.lyricsOnly != null) {
+      metaBuffer.write(fetch.lyricsOnly!);
+    }
+
+    _contentController.text = metaBuffer.toString();
+
+    if (mounted) {
+      final notice = fetch.notice;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(notice ?? 'Fetched from ${fetch.source}'),
+        ),
+      );
     }
   }
 

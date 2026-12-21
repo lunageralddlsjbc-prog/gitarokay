@@ -194,60 +194,73 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (selected == null) return;
 
-    // Show loading indicator while fetching lyrics
+    // Fetch real chord sheet in background
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fetching lyrics & chords...')),
+        const SnackBar(
+          duration: Duration(seconds: 10),
+          content: Text('Searching for real chord sheet online...'),
+        ),
       );
     }
 
-    final key = 'C';
-    final fetch = await LyricsChordFetcher.fetchWithFallback(
+    final fetch = await LyricsChordFetcher.fetchChordSheetWithFallback(
       rawTitle: selected.title,
       author: selected.author,
       videoId: selected.videoId,
-      key: key,
       captionsFetcher: YoutubeSearchService.fetchCaptions,
     );
 
     if (!mounted) return;
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    final String content;
-    final bool usedFallback;
+    final (cleanArtist, cleanTrack) =
+        LyricsChordFetcher.cleanTitle(selected.title, author: selected.author);
 
-    if (fetch != null && fetch.hasLyrics) {
-      usedFallback = false;
-      final body = fetch.chordProBody ?? fetch.lyrics!;
+    String content;
+    String songKey;
+    bool autoStartRecorder = false;
+    String? notice;
+
+    if (fetch != null && fetch.status == ChordFetchStatus.chordSheet) {
+      // Real chord sheet found — no fake chords anywhere
+      songKey = fetch.key ?? 'C';
       content = '''{title: ${fetch.trackName}}
 {artist: ${fetch.artist}}
 {youtube: ${selected.videoId}}
-{key: $key}
+{key: $songKey}
 
-$body
+${fetch.chordSheetText}
+''';
+    } else if (fetch != null && fetch.hasContent) {
+      // Lyrics-only fallback (LRCLIB or captions) — NO fake chords injected
+      songKey = 'C';
+      notice = fetch.notice;
+      content = '''{title: ${fetch.trackName}}
+{artist: ${fetch.artist}}
+{youtube: ${selected.videoId}}
+{key: $songKey}
+
+${fetch.lyricsOnly}
 ''';
     } else {
-      usedFallback = true;
-      final (artist, track) =
-          LyricsChordFetcher.cleanTitle(selected.title, author: selected.author);
-      final fallback =
-          LyricsChordFetcher.fallbackTimelineBody(key: key);
-      content = '''{title: $track}
-{artist: $artist}
+      // Nothing at all — timeline template + auto-open recorder
+      songKey = 'C';
+      autoStartRecorder = true;
+      content = '''{title: $cleanTrack}
+{artist: $cleanArtist}
 {youtube: ${selected.videoId}}
-{key: $key}
+{key: $songKey}
 
-$fallback''';
+${LyricsChordFetcher.fallbackTimelineBody(key: songKey)}''';
+      notice = 'No lyrics or chord sheet found online yet — record chords live.';
     }
-
-    final (cleanArtist, cleanTrack) =
-        LyricsChordFetcher.cleanTitle(selected.title, author: selected.author);
 
     final song = Song(
       id: now.toString(),
       title: fetch?.trackName ?? cleanTrack,
       artist: fetch?.artist ?? cleanArtist,
-      key: key,
+      key: songKey,
       youtube: selected.videoId,
       content: content,
       createdAt: now,
@@ -259,26 +272,21 @@ $fallback''';
     if (!mounted) return;
     setState(() => _query = '');
 
-    if (usedFallback) {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => SongViewerScreen(
-            song: song,
-            repository: widget.repository,
-            autoStartRecorder: true,
-          ),
-        ),
-      );
-    } else {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => SongViewerScreen(
-            song: song,
-            repository: widget.repository,
-          ),
-        ),
+    if (notice != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(notice)),
       );
     }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SongViewerScreen(
+          song: song,
+          repository: widget.repository,
+          autoStartRecorder: autoStartRecorder,
+        ),
+      ),
+    );
     if (mounted) setState(() {});
   }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/song.dart';
 import '../providers/settings_provider.dart';
 import '../services/chord_database.dart';
@@ -96,57 +97,94 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
             (line) => line.text.trim().isEmpty && line.chords.isEmpty));
   }
 
+  bool _hasAnyChords(ParsedSong song) {
+    if (song.mode == ParseMode.timeline) {
+      return song.timelineChords.isNotEmpty;
+    }
+    return song.sections
+        .any((s) => s.lines.any((l) => l.chords.isNotEmpty));
+  }
+
+  Future<void> _searchManuallyInBrowser() async {
+    final query = '${_song.artist} ${_song.title} guitar chords'.trim();
+    final url = Uri.parse(
+        'https://duckduckgo.com/?q=${Uri.encodeComponent(query)}');
+    try {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open browser')),
+        );
+      }
+    }
+  }
+
   Future<void> _autoFetchLyrics() async {
     setState(() => _fetchingLyrics = true);
 
     final rawTitle = _song.title.isEmpty ? _parsed.title : _song.title;
     final artist = _song.artist.isEmpty ? _parsed.artist : _song.artist;
-    final key = _parsed.key.isNotEmpty ? _parsed.key : 'C';
 
-    final result = await LyricsChordFetcher.fetchWithFallback(
+    final fetch = await LyricsChordFetcher.fetchChordSheetWithFallback(
       rawTitle: rawTitle,
       author: artist,
       videoId: _youtubeId,
-      key: key,
       captionsFetcher: YoutubeSearchService.fetchCaptions,
     );
 
     if (!mounted) return;
     setState(() => _fetchingLyrics = false);
 
-    if (result != null && result.hasLyrics) {
-      final metaBuffer = StringBuffer();
-      metaBuffer.writeln('{title: ${_song.title.isEmpty ? result.trackName : _song.title}}');
-      metaBuffer.writeln('{artist: ${_song.artist.isEmpty ? result.artist : _song.artist}}');
-      metaBuffer.writeln('{key: $key}');
-      if (_song.capo > 0) metaBuffer.writeln('{capo: ${_song.capo}}');
-      if (_song.tempo > 0) metaBuffer.writeln('{tempo: ${_song.tempo}}');
-      if (_youtubeId != null) metaBuffer.writeln('{youtube: $_youtubeId}');
-      if (_localAudioPath != null) metaBuffer.writeln('{local_audio: $_localAudioPath}');
-      metaBuffer.writeln();
-      metaBuffer.write(result.chordProBody ?? result.lyrics!);
-
-      final updated = _song.copyWith(
-        content: metaBuffer.toString(),
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
-      );
-      await widget.repository.save(updated);
-
-      if (!mounted) return;
-      setState(() {
-        _song = updated;
-        _parsed = ChordProParser.parse(updated.content);
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Fetched lyrics from ${result.source}')),
-      );
-    } else {
+    if (fetch == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No lyrics found. Try Smart Paste.')),
+          const SnackBar(
+            content: Text('No lyrics or chord sheet found online.'),
+          ),
         );
       }
+      return;
     }
+
+    final key = fetch.key ?? _parsed.key;
+    final metaBuffer = StringBuffer();
+    metaBuffer
+        .writeln('{title: ${_song.title.isEmpty ? fetch.trackName : _song.title}}');
+    metaBuffer
+        .writeln('{artist: ${_song.artist.isEmpty ? fetch.artist : _song.artist}}');
+    metaBuffer.writeln('{key: $key}');
+    if (_song.capo > 0) metaBuffer.writeln('{capo: ${_song.capo}}');
+    if (_song.tempo > 0) metaBuffer.writeln('{tempo: ${_song.tempo}}');
+    if (_youtubeId != null) metaBuffer.writeln('{youtube: $_youtubeId}');
+    if (_localAudioPath != null) {
+      metaBuffer.writeln('{local_audio: $_localAudioPath}');
+    }
+    metaBuffer.writeln();
+
+    if (fetch.status == ChordFetchStatus.chordSheet &&
+        fetch.chordSheetText != null) {
+      metaBuffer.write(fetch.chordSheetText!);
+    } else if (fetch.lyricsOnly != null) {
+      metaBuffer.write(fetch.lyricsOnly!);
+    }
+
+    final updated = _song.copyWith(
+      content: metaBuffer.toString(),
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await widget.repository.save(updated);
+
+    if (!mounted) return;
+    setState(() {
+      _song = updated;
+      _parsed = ChordProParser.parse(updated.content);
+    });
+
+    final notice = fetch.notice;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(notice ?? 'Fetched from ${fetch.source}')),
+    );
   }
 
   Future<void> _pasteLyricsFromClipboard() async {
@@ -542,7 +580,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Auto-fetch lyrics from the internet, or paste from your clipboard.',
+              'Auto-fetch from the internet, or paste from your clipboard.',
               style: theme.textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),
@@ -564,8 +602,51 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
               icon: const Icon(Icons.content_paste),
               label: const Text('Paste Lyrics / Chords'),
             ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _searchManuallyInBrowser,
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('Search Manually in Browser'),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _noChordsBanner(ThemeData theme) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline,
+              size: 16, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'No chord sheet found online yet — lyrics only.',
+              style: TextStyle(
+                fontSize: 12,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: _searchManuallyInBrowser,
+            icon: const Icon(Icons.open_in_new, size: 14),
+            label: const Text('Search', style: TextStyle(fontSize: 12)),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -826,6 +907,11 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   Widget _lyricView(
       ParsedSong song, SettingsProvider settings, ThemeData theme) {
     final children = <Widget>[];
+
+    if (!_hasAnyChords(song)) {
+      children.add(_noChordsBanner(theme));
+    }
+
     for (final section in song.sections) {
       if (section.name.isNotEmpty) {
         children.add(Padding(
