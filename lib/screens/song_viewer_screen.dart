@@ -2,9 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import '../models/song.dart';
 import '../providers/settings_provider.dart';
+import '../services/background_chord_scraper.dart';
 import '../services/chord_database.dart';
 import '../services/chordpro_parser.dart';
 import '../services/lyrics_chord_fetcher.dart';
@@ -60,6 +61,11 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   int _currentPlaybackSeconds = 0;
   final List<RecordedChord> _recordedChords = [];
 
+  WebViewController? _scraperController;
+  BackgroundChordScraper? _scraper;
+  bool _scraperRunning = false;
+  bool _scraperAttached = false;
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +77,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
       _recorderMode = true;
     }
     _loadDatabase();
+    _initScraperIfNeeded();
   }
 
   Future<void> _loadDatabase() async {
@@ -105,17 +112,90 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         .any((s) => s.lines.any((l) => l.chords.isNotEmpty));
   }
 
-  Future<void> _searchManuallyInBrowser() async {
-    final query = '${_song.artist} ${_song.title} guitar chords'.trim();
-    final url = Uri.parse(
-        'https://duckduckgo.com/?q=${Uri.encodeComponent(query)}');
+  void _initScraperIfNeeded() {
+    if (_hasAnyChords(_parsed)) return;
+    final title = _song.title.isNotEmpty ? _song.title : _parsed.title;
+    final artist = _song.artist.isNotEmpty ? _song.artist : _parsed.artist;
+    if (title.trim().isEmpty && artist.trim().isEmpty) return;
+
+    final controller = WebViewController();
+    _scraperController = controller;
+    _scraper = BackgroundChordScraper(controller);
+    _scraperRunning = true;
+    _scraperAttached = true;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _runScraper();
+    });
+  }
+
+  Future<void> _runScraper() async {
+    final scraper = _scraper;
+    if (scraper == null) return;
     try {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
+      await scraper.initialize();
+      final title = _song.title.isNotEmpty ? _song.title : _parsed.title;
+      final artist = _song.artist.isNotEmpty ? _song.artist : _parsed.artist;
+      final outcome = await scraper.fetch(
+        artist: artist,
+        title: title,
+        initialKey: _parsed.key,
+      );
+
+      if (!mounted) return;
+
+      if (outcome.success) {
+        final key = outcome.key ?? _parsed.key;
+        final metaBuffer = StringBuffer();
+        metaBuffer.writeln(
+            '{title: ${_song.title.isEmpty ? title : _song.title}}');
+        metaBuffer.writeln(
+            '{artist: ${_song.artist.isEmpty ? artist : _song.artist}}');
+        metaBuffer.writeln('{key: $key}');
+        if (_song.capo > 0) metaBuffer.writeln('{capo: ${_song.capo}}');
+        if (_song.tempo > 0) metaBuffer.writeln('{tempo: ${_song.tempo}}');
+        if (_youtubeId != null) metaBuffer.writeln('{youtube: $_youtubeId}');
+        if (_localAudioPath != null) {
+          metaBuffer.writeln('{local_audio: $_localAudioPath}');
+        }
+        metaBuffer.writeln();
+        metaBuffer.write(outcome.chordProBody!);
+
+        final updated = _song.copyWith(
+          content: metaBuffer.toString(),
+          key: key,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+        await widget.repository.save(updated);
+
+        if (mounted) {
+          setState(() {
+            _song = updated;
+            _parsed = ChordProParser.parse(updated.content);
+            _scraperRunning = false;
+            _scraperAttached = false;
+            _scraperController = null;
+            _scraper = null;
+          });
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            _scraperRunning = false;
+            _scraperAttached = false;
+            _scraperController = null;
+            _scraper = null;
+          });
+        }
+      }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open browser')),
-        );
+        setState(() {
+          _scraperRunning = false;
+          _scraperAttached = false;
+          _scraperController = null;
+          _scraper = null;
+        });
       }
     }
   }
@@ -506,54 +586,94 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          if (_youtubeId != null && _showYoutube)
-            YoutubePlayerBar(
-              videoId: _youtubeId!,
-              onPosition: _onPlaybackPosition,
-              onClose: () => setState(() => _showYoutube = false),
-            ),
-          if (_localAudioPath != null && _showAudio)
-            AudioPlayerBar(
-              filePath: _localAudioPath!,
-              onPosition: _onPlaybackPosition,
-              onClose: () => setState(() => _showAudio = false),
-            ),
-          _toolbar(settings, theme),
-          if (_autoScrollEnabled) _speedSlider(theme),
-          Expanded(
-            child: !_dbLoaded
-                ? const Center(child: CircularProgressIndicator())
-                : _isBodyEmpty(song)
-                    ? _emptyBodyWidget(theme)
-                    : NotificationListener<ScrollNotification>(
-                        onNotification: (notification) {
-                          if (notification is ScrollStartNotification &&
-                              notification.dragDetails != null) {
-                            _pauseForTouch();
-                          } else if (notification is ScrollEndNotification) {
-                            _scheduleResume();
-                          }
-                          return false;
-                        },
-                        child: SingleChildScrollView(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                          child: song.mode == ParseMode.timeline
-                              ? _timelineView(song, settings, theme)
-                              : _lyricView(song, settings, theme),
+          Positioned.fill(
+            child: Column(
+              children: [
+                if (_youtubeId != null && _showYoutube)
+                  YoutubePlayerBar(
+                    videoId: _youtubeId!,
+                    onPosition: _onPlaybackPosition,
+                    onClose: () => setState(() => _showYoutube = false),
+                  ),
+                if (_localAudioPath != null && _showAudio)
+                  AudioPlayerBar(
+                    filePath: _localAudioPath!,
+                    onPosition: _onPlaybackPosition,
+                    onClose: () => setState(() => _showAudio = false),
+                  ),
+                _toolbar(settings, theme),
+                if (_autoScrollEnabled) _speedSlider(theme),
+                if (_scraperRunning && !_hasAnyChords(song))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Loading chords...',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                Expanded(
+                  child: !_dbLoaded
+                      ? const Center(child: CircularProgressIndicator())
+                      : _isBodyEmpty(song)
+                          ? _emptyBodyWidget(theme)
+                          : NotificationListener<ScrollNotification>(
+                              onNotification: (notification) {
+                                if (notification is ScrollStartNotification &&
+                                    notification.dragDetails != null) {
+                                  _pauseForTouch();
+                                } else if (notification
+                                    is ScrollEndNotification) {
+                                  _scheduleResume();
+                                }
+                                return false;
+                              },
+                              child: SingleChildScrollView(
+                                controller: _scrollController,
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                                child: song.mode == ParseMode.timeline
+                                    ? _timelineView(song, settings, theme)
+                                    : _lyricView(song, settings, theme),
+                              ),
+                            ),
+                ),
+                if (_recorderMode)
+                  ChordRecorderPanel(
+                    currentSeconds: _currentPlaybackSeconds,
+                    recordedChords: _recordedChords,
+                    onRecord: _recordChord,
+                    onClear: () => setState(() => _recordedChords.clear()),
+                    onSave: _saveRecording,
+                    onClose: _closeRecorder,
+                  ),
+              ],
+            ),
           ),
-          if (_recorderMode)
-            ChordRecorderPanel(
-              currentSeconds: _currentPlaybackSeconds,
-              recordedChords: _recordedChords,
-              onRecord: _recordChord,
-              onClear: () => setState(() => _recordedChords.clear()),
-              onSave: _saveRecording,
-              onClose: _closeRecorder,
+          if (_scraperAttached && _scraperController != null)
+            Positioned(
+              left: -2000,
+              top: -2000,
+              child: SizedBox(
+                width: 2,
+                height: 2,
+                child: WebViewWidget(controller: _scraperController!),
+              ),
             ),
         ],
       ),
@@ -602,51 +722,8 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
               icon: const Icon(Icons.content_paste),
               label: const Text('Paste Lyrics / Chords'),
             ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _searchManuallyInBrowser,
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('Search Manually in Browser'),
-            ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _noChordsBanner(ThemeData theme) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline,
-              size: 16, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'No chord sheet found online yet — lyrics only.',
-              style: TextStyle(
-                fontSize: 12,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: _searchManuallyInBrowser,
-            icon: const Icon(Icons.open_in_new, size: 14),
-            label: const Text('Search', style: TextStyle(fontSize: 12)),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -907,10 +984,6 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   Widget _lyricView(
       ParsedSong song, SettingsProvider settings, ThemeData theme) {
     final children = <Widget>[];
-
-    if (!_hasAnyChords(song)) {
-      children.add(_noChordsBanner(theme));
-    }
 
     for (final section in song.sections) {
       if (section.name.isNotEmpty) {
