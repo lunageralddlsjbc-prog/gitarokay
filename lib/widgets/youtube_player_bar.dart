@@ -34,7 +34,7 @@ class _YoutubePlayerBarState extends State<YoutubePlayerBar> {
         mute: false,
         loop: false,
         enableCaption: false,
-        forceHD: false,
+        origin: 'https://www.youtube-nocookie.com',
       ),
     );
     _controller.videoStateStream.listen((state) {
