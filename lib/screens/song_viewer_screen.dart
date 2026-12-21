@@ -9,6 +9,7 @@ import '../services/song_repository.dart';
 import '../services/transposer.dart';
 import '../services/youtube_utils.dart';
 import '../widgets/chord_diagram_dialog.dart';
+import '../widgets/chord_recorder_panel.dart';
 import '../widgets/youtube_player_bar.dart';
 import '../widgets/audio_player_bar.dart';
 import 'editor_screen.dart';
@@ -46,6 +47,11 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   bool _showYoutube = true;
   bool _showAudio = true;
   String? _localAudioPath;
+
+  // Recorder state
+  bool _recorderMode = false;
+  int _currentPlaybackSeconds = 0;
+  final List<RecordedChord> _recordedChords = [];
 
   @override
   void initState() {
@@ -112,20 +118,29 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   }
 
   void _onPlaybackPosition(Duration position) {
-    if (_parsed.mode != ParseMode.timeline) return;
-    final posSeconds = position.inSeconds;
-    int? activeIndex;
-    for (var i = 0; i < _parsed.timelineChords.length; i++) {
-      final chordSec = timestampToSeconds(_parsed.timelineChords[i].timestamp);
-      if (posSeconds >= chordSec) {
-        activeIndex = i;
-      } else {
-        break;
-      }
+    final newSecond = position.inSeconds;
+    final changed = newSecond != _currentPlaybackSeconds;
+
+    if (changed) {
+      _currentPlaybackSeconds = newSecond;
     }
-    if (activeIndex != _activeTimelineIndex) {
-      setState(() => _activeTimelineIndex = activeIndex);
-      if (activeIndex != null) _scrollToActiveChord(activeIndex);
+
+    if (_parsed.mode == ParseMode.timeline) {
+      int? activeIndex;
+      for (var i = 0; i < _parsed.timelineChords.length; i++) {
+        final chordSec = timestampToSeconds(_parsed.timelineChords[i].timestamp);
+        if (newSecond >= chordSec) {
+          activeIndex = i;
+        } else {
+          break;
+        }
+      }
+      if (activeIndex != _activeTimelineIndex) {
+        setState(() => _activeTimelineIndex = activeIndex);
+        if (activeIndex != null) _scrollToActiveChord(activeIndex);
+      }
+    } else {
+      if (changed && _recorderMode) setState(() {});
     }
   }
 
@@ -247,6 +262,15 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         ),
         actions: [
           IconButton(
+            icon: Icon(_recorderMode
+                ? Icons.fiber_manual_record
+                : Icons.radio_button_unchecked),
+            color: _recorderMode ? Colors.red : null,
+            tooltip:
+                _recorderMode ? 'Stop recording' : 'Record chords live',
+            onPressed: _toggleRecorderMode,
+          ),
+          IconButton(
             icon: const Icon(Icons.smart_display),
             tooltip: 'Link YouTube URL/ID',
             onPressed: _linkYoutubeFromViewer,
@@ -296,9 +320,116 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
                   )
                 : const Center(child: CircularProgressIndicator()),
           ),
+          if (_recorderMode)
+            ChordRecorderPanel(
+              currentSeconds: _currentPlaybackSeconds,
+              recordedChords: _recordedChords,
+              onRecord: _recordChord,
+              onClear: () => setState(() => _recordedChords.clear()),
+              onSave: _saveRecording,
+              onClose: _closeRecorder,
+            ),
         ],
       ),
     );
+  }
+
+  void _toggleRecorderMode() {
+    if (_recorderMode) {
+      _closeRecorder();
+    } else {
+      setState(() => _recorderMode = true);
+    }
+  }
+
+  Future<void> _closeRecorder() async {
+    if (_recordedChords.isNotEmpty) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Discard recording?'),
+          content: Text(
+            'You have ${_recordedChords.length} recorded chords. Discard them?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+    setState(() {
+      _recorderMode = false;
+      _recordedChords.clear();
+    });
+  }
+
+  void _recordChord(String chord) {
+    setState(() {
+      _recordedChords.add(RecordedChord(_currentPlaybackSeconds, chord));
+    });
+  }
+
+  Future<void> _saveRecording() async {
+    if (_recordedChords.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No chords recorded')),
+      );
+      return;
+    }
+
+    final sorted = List<RecordedChord>.from(_recordedChords)
+      ..sort((a, b) => a.seconds.compareTo(b.seconds));
+
+    final buffer = StringBuffer();
+    final now = DateTime.now();
+    final newTitle = _song.title.isEmpty
+        ? 'Live Recording ${now.hour}:${now.minute.toString().padLeft(2, '0')}'
+        : '${_song.title} (Live)';
+    buffer.writeln('{title: $newTitle}');
+    if (_song.artist.isNotEmpty) buffer.writeln('{artist: ${_song.artist}}');
+    buffer.writeln('{key: ${_parsed.key}}');
+    if (_song.youtube.isNotEmpty) buffer.writeln('{youtube: ${_song.youtube}}');
+    if (_song.localAudio.isNotEmpty) {
+      buffer.writeln('{local_audio: ${_song.localAudio}}');
+    }
+    buffer.writeln();
+    buffer.writeln('{comment: Live Chords}');
+    for (final rc in sorted) {
+      buffer.writeln('[${formatSeconds(rc.seconds)}]${rc.chord}');
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final newSong = Song(
+      id: nowMs.toString(),
+      title: newTitle,
+      artist: _song.artist,
+      key: _parsed.key,
+      youtube: _song.youtube,
+      localAudio: _song.localAudio,
+      content: buffer.toString(),
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    );
+
+    await widget.repository.save(newSong);
+
+    if (mounted) {
+      setState(() {
+        _recordedChords.clear();
+        _recorderMode = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved: $newTitle')),
+      );
+    }
   }
 
   Future<void> _linkYoutubeFromViewer() async {
@@ -508,8 +639,8 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         final nextPos = i < sorted.length - 1
             ? sorted[i + 1].position.clamp(pos, line.text.length)
             : line.text.length;
-        segments.add(
-            _Segment(chord: chord.name, text: line.text.substring(pos, nextPos)));
+        segments.add(_Segment(
+            chord: chord.name, text: line.text.substring(pos, nextPos)));
         pos = nextPos;
       }
       if (segments.isEmpty) {

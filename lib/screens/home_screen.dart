@@ -1,10 +1,13 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/song.dart';
 import '../providers/settings_provider.dart';
 import '../services/chordpro_parser.dart';
+import '../services/smart_paste_converter.dart';
 import '../services/song_repository.dart';
+import '../services/youtube_search_service.dart';
 import 'editor_screen.dart';
 import 'song_viewer_screen.dart';
 
@@ -23,6 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedKey = 'All';
   ParseMode? _selectedFormat;
   SortBy _sortBy = SortBy.recent;
+  bool _youtubeSearchLoading = false;
 
   static const _keyFilters = ['All', 'C', 'G', 'D', 'Am', 'Em'];
 
@@ -57,6 +61,147 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     await widget.repository.save(song);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _smartPaste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (data == null || data.text == null || data.text!.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Clipboard is empty')),
+        );
+      }
+      return;
+    }
+
+    final input = data.text!;
+    final converted = SmartPasteConverter.convert(input);
+    final content = converted ?? input;
+
+    final parsed = ChordProParser.parse(content);
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    final song = Song(
+      id: now.toString(),
+      title: parsed.title.isNotEmpty
+          ? parsed.title
+          : 'Smart Paste ${DateTime.now().hour}:${DateTime.now().minute.toString().padLeft(2, '0')}',
+      artist: parsed.artist,
+      key: parsed.key,
+      capo: parsed.capo,
+      tempo: parsed.tempo,
+      youtube: parsed.youtube,
+      localAudio: parsed.localAudio,
+      content: content,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await widget.repository.save(song);
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(converted != null
+              ? 'Saved: ${song.title}'
+              : 'Saved (already ChordPro): ${song.title}'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _searchYoutubeForQuery() async {
+    setState(() => _youtubeSearchLoading = true);
+
+    final results = await YoutubeSearchService.search(_query);
+
+    if (!mounted) return;
+    setState(() => _youtubeSearchLoading = false);
+
+    if (results.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No YouTube results. Check your connection.'),
+        ),
+      );
+      return;
+    }
+
+    final selected = await showDialog<YoutubeSearchResult>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('YouTube: "$_query"'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: results.length,
+            itemBuilder: (context, i) {
+              final r = results[i];
+              return ListTile(
+                leading: SizedBox(
+                  width: 60,
+                  height: 45,
+                  child: Image.network(
+                    r.thumbnailUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.music_note),
+                  ),
+                ),
+                title: Text(r.title,
+                    maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: Text(r.author),
+                onTap: () => Navigator.of(ctx).pop(r),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    if (selected == null) return;
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final content = '''{title: ${selected.title}}
+{artist: ${selected.author}}
+{youtube: ${selected.videoId}}
+{key: C}
+
+{comment: Verse}
+[C]Start writing your song here
+''';
+
+    final song = Song(
+      id: now.toString(),
+      title: selected.title,
+      artist: selected.author,
+      key: 'C',
+      youtube: selected.videoId,
+      content: content,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await widget.repository.save(song);
+
+    if (!mounted) return;
+    setState(() => _query = '');
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EditorScreen(
+          repository: widget.repository,
+          existing: song,
+        ),
+      ),
+    );
     if (mounted) setState(() {});
   }
 
@@ -279,7 +424,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     onChanged: (v) => setState(() => _query = v),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
+                IconButton(
+                  onPressed: _smartPaste,
+                  icon: const Icon(Icons.content_paste),
+                  tooltip: 'Smart Paste from Clipboard',
+                ),
                 IconButton(
                   onPressed: _importFile,
                   icon: const Icon(Icons.file_open),
@@ -356,15 +506,43 @@ class _HomeScreenState extends State<HomeScreen> {
                 final songs = _applyFilters(allSongs);
 
                 if (songs.isEmpty) {
+                  final hasQuery = _query.isNotEmpty;
+                  final emptyLibrary = allSongs.isEmpty;
+
+                  String message;
+                  if (hasQuery) {
+                    message = 'No local matches for "$_query".';
+                  } else if (emptyLibrary) {
+                    message =
+                        'No songs yet.\nTap + to create, paste to convert, or import .cho / .txt.';
+                  } else {
+                    message = 'No matches for the current filters.';
+                  }
+
                   return Center(
                     child: Padding(
                       padding: const EdgeInsets.all(32),
-                      child: Text(
-                        allSongs.isEmpty
-                            ? 'No songs yet.\nTap + to create or the file icon to import .cho / .txt.'
-                            : 'No matches for the current filters.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          if (hasQuery) ...[
+                            const SizedBox(height: 16),
+                            if (_youtubeSearchLoading)
+                              const CircularProgressIndicator()
+                            else
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.smart_display),
+                                label: const Text(
+                                    'Search YouTube & Create Chord Sheet'),
+                                onPressed: _searchYoutubeForQuery,
+                              ),
+                          ],
+                        ],
                       ),
                     ),
                   );

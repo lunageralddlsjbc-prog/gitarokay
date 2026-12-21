@@ -1,7 +1,9 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/song.dart';
 import '../services/chordpro_parser.dart';
+import '../services/smart_paste_converter.dart';
 import '../services/song_repository.dart';
 import '../services/youtube_utils.dart';
 
@@ -69,6 +71,34 @@ class _EditorScreenState extends State<EditorScreen> {
     _youtubeController.dispose();
     _audioController.dispose();
     super.dispose();
+  }
+
+  Future<void> _smartPaste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (data == null || data.text == null || data.text!.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Clipboard is empty')),
+        );
+      }
+      return;
+    }
+
+    final input = data.text!;
+    final converted = SmartPasteConverter.convert(input);
+    final text = converted ?? input;
+
+    _contentController.text = text;
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(converted != null
+              ? 'Converted to ChordPro format'
+              : 'Pasted (already ChordPro)'),
+        ),
+      );
+    }
   }
 
   Future<void> _linkYoutube() async {
@@ -163,6 +193,11 @@ class _EditorScreenState extends State<EditorScreen> {
       appBar: AppBar(
         title: Text(widget.existing == null ? 'New Song' : 'Edit Song'),
         actions: [
+          IconButton(
+            onPressed: _smartPaste,
+            icon: const Icon(Icons.content_paste),
+            tooltip: 'Smart Paste from Clipboard',
+          ),
           IconButton(
             onPressed: _linkYoutube,
             icon: const Icon(Icons.smart_display),
