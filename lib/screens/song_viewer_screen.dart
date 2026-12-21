@@ -7,7 +7,10 @@ import '../services/chord_database.dart';
 import '../services/chordpro_parser.dart';
 import '../services/song_repository.dart';
 import '../services/transposer.dart';
+import '../services/youtube_utils.dart';
 import '../widgets/chord_diagram_dialog.dart';
+import '../widgets/youtube_player_bar.dart';
+import '../widgets/audio_player_bar.dart';
 import 'editor_screen.dart';
 
 class SongViewerScreen extends StatefulWidget {
@@ -30,18 +33,28 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   int _transpose = 0;
   bool _dbLoaded = false;
 
-  // Auto-scroll state
   bool _autoScrollEnabled = false;
-  double _autoScrollSpeed = 1.0; // 0.5x to 3.0x
+  double _autoScrollSpeed = 1.0;
   Timer? _autoScrollTimer;
   Timer? _resumeTimer;
   final ScrollController _scrollController = ScrollController();
+
+  int? _activeTimelineIndex;
+  Duration _lastSyncPosition = Duration.zero;
+  final Map<int, GlobalKey> _chordKeys = {};
+
+  String? _youtubeId;
+  bool _showYoutube = true;
+  bool _showAudio = true;
+  String? _localAudioPath;
 
   @override
   void initState() {
     super.initState();
     _song = widget.song;
     _parsed = ChordProParser.parse(_song.content);
+    _youtubeId = extractYoutubeVideoId(_song.youtube);
+    _localAudioPath = _song.localAudio.isNotEmpty ? _song.localAudio : null;
     _loadDatabase();
   }
 
@@ -97,10 +110,39 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
     if (!_autoScrollEnabled) return;
     _resumeTimer?.cancel();
     _resumeTimer = Timer(const Duration(milliseconds: 700), () {
-      if (mounted && _autoScrollEnabled) {
-        _startAutoScrollTimer();
-      }
+      if (mounted && _autoScrollEnabled) _startAutoScrollTimer();
     });
+  }
+
+  void _onPlaybackPosition(Duration position) {
+    if (_parsed.mode != ParseMode.timeline) return;
+    _lastSyncPosition = position;
+    final posSeconds = position.inSeconds;
+    int? activeIndex;
+    for (var i = 0; i < _parsed.timelineChords.length; i++) {
+      final chordSec = timestampToSeconds(_parsed.timelineChords[i].timestamp);
+      if (posSeconds >= chordSec) {
+        activeIndex = i;
+      } else {
+        break;
+      }
+    }
+    if (activeIndex != _activeTimelineIndex) {
+      setState(() => _activeTimelineIndex = activeIndex);
+      if (activeIndex != null) _scrollToActiveChord(activeIndex);
+    }
+  }
+
+  void _scrollToActiveChord(int index) {
+    final key = _chordKeys[index];
+    final ctx = key?.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.4,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeInOut,
+    );
   }
 
   Future<void> _editSong() async {
@@ -120,8 +162,12 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         if (updated != null) {
           _song = updated;
           _parsed = ChordProParser.parse(updated.content);
+          _youtubeId = extractYoutubeVideoId(_song.youtube);
+          _localAudioPath =
+              _song.localAudio.isNotEmpty ? _song.localAudio : null;
         }
-        _autoScrollEnabled = wasEnabled && _transpose == 0 ? wasEnabled : false;
+        _autoScrollEnabled =
+            wasEnabled && _transpose == 0 ? wasEnabled : false;
       });
       if (_autoScrollEnabled) _startAutoScrollTimer();
     }
@@ -205,6 +251,12 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           ],
         ),
         actions: [
+          if (_youtubeId == null)
+            IconButton(
+              icon: const Icon(Icons.smart_display),
+              tooltip: 'Link YouTube URL/ID',
+              onPressed: _linkYoutubeFromViewer,
+            ),
           IconButton(
             icon: const Icon(Icons.edit),
             onPressed: _editSong,
@@ -214,6 +266,18 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
       ),
       body: Column(
         children: [
+          if (_youtubeId != null && _showYoutube)
+            YoutubePlayerBar(
+              videoId: _youtubeId!,
+              onPosition: _onPlaybackPosition,
+              onClose: () => setState(() => _showYoutube = false),
+            ),
+          if (_localAudioPath != null && _showAudio)
+            AudioPlayerBar(
+              filePath: _localAudioPath!,
+              onPosition: _onPlaybackPosition,
+              onClose: () => setState(() => _showAudio = false),
+            ),
           _toolbar(settings, theme),
           if (_autoScrollEnabled) _speedSlider(theme),
           Expanded(
@@ -242,6 +306,51 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _linkYoutubeFromViewer() async {
+    final controller = TextEditingController(text: _song.youtube);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Link YouTube URL/ID'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'https://youtube.com/watch?v=... or video ID',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              final id = extractYoutubeVideoId(controller.text);
+              Navigator.of(ctx).pop(id ?? '');
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result != null && result.isNotEmpty) {
+      final updated = _song.copyWith(
+        youtube: result,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      await widget.repository.save(updated);
+      if (mounted) {
+        setState(() {
+          _song = updated;
+          _youtubeId = result;
+          _showYoutube = true;
+        });
+      }
+    }
   }
 
   Widget _badge(ThemeData theme, String text) {
@@ -319,8 +428,9 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
                 ? Icons.pause_circle
                 : Icons.play_circle),
             onPressed: _toggleAutoScroll,
-            tooltip:
-                _autoScrollEnabled ? 'Pause auto-scroll' : 'Start auto-scroll',
+            tooltip: _autoScrollEnabled
+                ? 'Pause auto-scroll'
+                : 'Start auto-scroll',
             visualDensity: VisualDensity.compact,
             color: theme.colorScheme.primary,
           ),
@@ -458,8 +568,15 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
     final fontSize = settings.fontSize;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: song.timelineChords.map((chord) {
+      children: song.timelineChords.asMap().entries.map((entry) {
+        final index = entry.key;
+        final chord = entry.value;
+        final isActive = index == _activeTimelineIndex;
+
+        _chordKeys.putIfAbsent(index, () => GlobalKey());
+
         return Padding(
+          key: _chordKeys[index],
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
             children: [
@@ -468,7 +585,11 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
                 child: Text(
                   chord.timestamp,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: isActive
+                        ? settings.chordColor
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight:
+                        isActive ? FontWeight.bold : FontWeight.normal,
                     fontSize: fontSize * 0.85,
                   ),
                 ),
@@ -476,19 +597,36 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
               const SizedBox(width: 16),
               GestureDetector(
                 onTap: () => _onChordTap(chord.name),
-                child: Container(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(
                       horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceVariant,
+                    color: isActive
+                        ? settings.chordColor.withOpacity(0.22)
+                        : theme.colorScheme.surfaceVariant,
                     borderRadius: BorderRadius.circular(12),
+                    border: isActive
+                        ? Border.all(color: settings.chordColor, width: 2)
+                        : null,
+                    boxShadow: isActive
+                        ? [
+                            BoxShadow(
+                              color: settings.chordColor.withOpacity(0.35),
+                              blurRadius: 8,
+                              spreadRadius: 1,
+                            ),
+                          ]
+                        : null,
                   ),
                   child: Text(
                     chord.name,
                     style: TextStyle(
-                      fontSize: fontSize * 1.3,
+                      fontSize: fontSize * (isActive ? 1.45 : 1.3),
                       fontWeight: FontWeight.bold,
-                      color: settings.chordColor,
+                      color: isActive
+                          ? settings.chordColor
+                          : settings.chordColor.withOpacity(0.85),
                     ),
                   ),
                 ),

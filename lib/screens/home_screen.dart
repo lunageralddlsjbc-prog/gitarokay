@@ -24,10 +24,7 @@ class _HomeScreenState extends State<HomeScreen> {
   ParseMode? _selectedFormat;
   SortBy _sortBy = SortBy.recent;
 
-  static const _keyFilters = [
-    'All', 'C', 'C#', 'D', 'Eb', 'E', 'F', 'F#',
-    'G', 'Ab', 'A', 'Bb', 'B', 'Am', 'Em', 'Dm', 'Bm',
-  ];
+  static const _keyFilters = ['All', 'C', 'G', 'D', 'Am', 'Em'];
 
   Future<void> _importFile() async {
     final result = await FilePicker.platform.pickFiles(
@@ -63,6 +60,16 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _cycleTheme() async {
+    final settings = context.read<SettingsProvider>();
+    final next = switch (settings.themeMode) {
+      AppThemeMode.light => AppThemeMode.dark,
+      AppThemeMode.dark => AppThemeMode.amoled,
+      AppThemeMode.amoled => AppThemeMode.light,
+    };
+    await settings.setThemeMode(next);
+  }
+
   Future<void> _openSettings() async {
     final settings = context.read<SettingsProvider>();
     await showModalBottomSheet(
@@ -74,8 +81,7 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Theme',
-                  style: Theme.of(ctx).textTheme.titleMedium),
+              Text('Theme', style: Theme.of(ctx).textTheme.titleMedium),
               const SizedBox(height: 8),
               SegmentedButton<AppThemeMode>(
                 segments: const [
@@ -93,8 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icon(Icons.contrast)),
                 ],
                 selected: {settings.themeMode},
-                onSelectionChanged: (s) =>
-                    settings.setThemeMode(s.first),
+                onSelectionChanged: (s) => settings.setThemeMode(s.first),
               ),
               const SizedBox(height: 16),
               Text('Font Size',
@@ -221,19 +226,26 @@ class _HomeScreenState extends State<HomeScreen> {
               CheckedPopupMenuItem(
                 value: SortBy.titleAZ,
                 checked: _sortBy == SortBy.titleAZ,
-                child: const Text('Title A-Z'),
+                child: const Text('A-Z'),
               ),
               CheckedPopupMenuItem(
                 value: SortBy.artistAZ,
                 checked: _sortBy == SortBy.artistAZ,
-                child: const Text('Artist A-Z'),
+                child: const Text('Artist'),
               ),
             ],
           ),
           IconButton(
-            icon: Icon(settings.themeMode == AppThemeMode.amoled
-                ? Icons.contrast
-                : Icons.settings),
+            icon: Icon(switch (settings.themeMode) {
+              AppThemeMode.light => Icons.light_mode,
+              AppThemeMode.dark => Icons.dark_mode,
+              AppThemeMode.amoled => Icons.contrast,
+            }),
+            onPressed: _cycleTheme,
+            tooltip: 'Toggle theme',
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings),
             onPressed: _openSettings,
             tooltip: 'Settings',
           ),
@@ -286,9 +298,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.only(right: 6),
                   child: FilterChip(
                     label: const Text('All'),
-                    selected: _selectedFormat == null,
-                    onSelected: (_) =>
-                        setState(() => _selectedFormat = null),
+                    selected:
+                        _selectedFormat == null && _selectedKey == 'All',
+                    onSelected: (_) => setState(() {
+                      _selectedFormat = null;
+                      _selectedKey = 'All';
+                    }),
                   ),
                 ),
                 Padding(
@@ -297,9 +312,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: const Text('Lyric+Chord'),
                     selected: _selectedFormat == ParseMode.lyric,
                     onSelected: (_) => setState(() =>
-                        _selectedFormat = _selectedFormat == ParseMode.lyric
-                            ? null
-                            : ParseMode.lyric),
+                        _selectedFormat =
+                            _selectedFormat == ParseMode.lyric
+                                ? null
+                                : ParseMode.lyric),
                   ),
                 ),
                 Padding(
@@ -315,11 +331,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const VerticalDivider(width: 12),
-                for (final key in _keyFilters)
+                for (final key in _keyFilters.skip(1))
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: FilterChip(
-                      label: Text('Key: $key'),
+                      label: Text(key),
                       selected: _selectedKey == key,
                       onSelected: (selected) => setState(
                           () => _selectedKey = selected ? key : 'All'),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/song.dart';
 import '../services/chordpro_parser.dart';
 import '../services/song_repository.dart';
+import '../services/youtube_utils.dart';
 
 const _blankTemplate = '''{title: New Song}
 {artist: Unknown}
@@ -45,6 +46,7 @@ class _EditorScreenState extends State<EditorScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _artistController;
   late final TextEditingController _contentController;
+  late final TextEditingController _youtubeController;
 
   @override
   void initState() {
@@ -53,6 +55,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _titleController = TextEditingController(text: e?.title ?? '');
     _artistController = TextEditingController(text: e?.artist ?? '');
     _contentController = TextEditingController(text: e?.content ?? '');
+    _youtubeController = TextEditingController(text: e?.youtube ?? '');
   }
 
   @override
@@ -60,7 +63,42 @@ class _EditorScreenState extends State<EditorScreen> {
     _titleController.dispose();
     _artistController.dispose();
     _contentController.dispose();
+    _youtubeController.dispose();
     super.dispose();
+  }
+
+  Future<void> _linkYoutube() async {
+    final controller = TextEditingController(text: _youtubeController.text);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Link YouTube URL/ID'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'https://youtube.com/watch?v=... or video ID',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              final id = extractYoutubeVideoId(controller.text);
+              Navigator.of(ctx).pop(id ?? '');
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result != null) {
+      setState(() => _youtubeController.text = result);
+    }
   }
 
   Future<void> _save() async {
@@ -80,6 +118,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final artist = _artistController.text.trim().isNotEmpty
         ? _artistController.text.trim()
         : parsed.artist;
+    final youtube = _youtubeController.text.trim().isNotEmpty
+        ? _youtubeController.text.trim()
+        : parsed.youtube;
 
     final song = Song(
       id: widget.existing?.id ?? now.toString(),
@@ -88,7 +129,7 @@ class _EditorScreenState extends State<EditorScreen> {
       key: parsed.key,
       capo: parsed.capo,
       tempo: parsed.tempo,
-      youtube: parsed.youtube,
+      youtube: youtube,
       localAudio: parsed.localAudio,
       content: content,
       createdAt: widget.existing?.createdAt ?? now,
@@ -105,6 +146,11 @@ class _EditorScreenState extends State<EditorScreen> {
       appBar: AppBar(
         title: Text(widget.existing == null ? 'New Song' : 'Edit Song'),
         actions: [
+          IconButton(
+            onPressed: _linkYoutube,
+            icon: const Icon(Icons.smart_display),
+            tooltip: 'Link YouTube URL/ID',
+          ),
           IconButton(
             onPressed: _save,
             icon: const Icon(Icons.save),
