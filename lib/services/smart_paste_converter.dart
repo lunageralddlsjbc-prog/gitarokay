@@ -26,7 +26,7 @@ class SmartPasteConverter {
   );
 
   static final _authorTipKeywordsRegex = RegExp(
-    r'(?:pluck|strum|freestyle|barre|learn|optional|recommend|repeat|whole\s+song|electric\s+part|emotions?|bass\s+string|1\s+strum|tuning|capo|play|note|use|add|change|before\s+doing|the\s+whole)',
+    r'(?:pluck|strum|freestyle|barre|learn|optional|recommend|repeat|whole\s+song|electric\s+part|emotions?|bass\s+string|1\s+strum|tuning|capo|play|note|use|add|change|before\s+doing)',
     caseSensitive: false,
   );
 
@@ -78,7 +78,8 @@ class SmartPasteConverter {
     while (out.isNotEmpty && out.last.trim().isEmpty) {
       out.removeLast();
     }
-    return out.join('\n');
+
+    return _rejoinFragmentedLines(out.join('\n'));
   }
 
   static String stripMetadata(String content) {
@@ -93,6 +94,12 @@ class SmartPasteConverter {
       out.add(line);
     }
     return out.join('\n').trim();
+  }
+
+  static String detectKeyFromContent(String content) {
+    final chords = extractAllChords(content);
+    if (chords.isEmpty) return 'C';
+    return detectKeyFromChords(chords);
   }
 
   // ---------- PUBLIC: HTML EXTRACTION ----------
@@ -279,11 +286,11 @@ class SmartPasteConverter {
     try {
       if (input.trim().isEmpty) return null;
 
-      // 1. Strip [tab] tags and raw junk
+      // 1. Strip [tab] tags and raw junk / fragmented line joins
       var text = input.replaceAll(RegExp(r'\[\/?tab\]', caseSensitive: false), '');
       text = cleanRawText(text);
 
-      // 2. Separate metadata (preserve title/artist/etc., drop old key) vs body
+      // 2. Separate metadata (preserve title/artist/etc., drop old key anywhere)
       final preservedMeta = <String>[];
       String? existingKey;
       final bodyLines = <String>[];
@@ -322,14 +329,25 @@ class SmartPasteConverter {
         sectionConverted.add(l);
       }
 
-      // 4. Merge plain chord-over-lyric lines (only if not already inline)
+      // 4. Merge plain chord-over-lyric lines and wrap standalone chord lines
       final hasInlineChords = sectionConverted.any(
         (l) => _inlineChordRegex.hasMatch(l) && !_isAsciiTabLine(l.trim()),
       );
 
       final mergedLines = <String>[];
       if (hasInlineChords) {
-        mergedLines.addAll(sectionConverted);
+        for (final line in sectionConverted) {
+          final trimmed = line.trim();
+          if (_isChordLine(trimmed) && _inlineChordRegex.allMatches(trimmed).length >= 2) {
+            final chords = _inlineChordRegex
+                .allMatches(trimmed)
+                .map((m) => m.group(1)!)
+                .toList();
+            mergedLines.add(chords.map((c) => '[$c]').join('  '));
+          } else {
+            mergedLines.add(line);
+          }
+        }
       } else {
         var i = 0;
         while (i < sectionConverted.length) {
@@ -340,13 +358,35 @@ class SmartPasteConverter {
             i++;
             continue;
           }
-          if (_isChordLine(trimmed) &&
-              i + 1 < sectionConverted.length &&
-              sectionConverted[i + 1].trim().isNotEmpty &&
-              !_isChordLine(sectionConverted[i + 1].trim()) &&
-              !sectionConverted[i + 1].trim().startsWith('{comment:')) {
-            mergedLines.add(_mergeChordLyric(line, sectionConverted[i + 1]));
-            i += 2;
+
+          if (_isChordLine(trimmed)) {
+            final nextLine = i + 1 < sectionConverted.length
+                ? sectionConverted[i + 1]
+                : null;
+            final nextTrimmed = nextLine?.trim() ?? '';
+
+            final canMergeWithLyric = nextLine != null &&
+                nextTrimmed.isNotEmpty &&
+                !_isChordLine(nextTrimmed) &&
+                !nextTrimmed.startsWith('{comment:') &&
+                !(nextTrimmed.startsWith('{') && nextTrimmed.endsWith('}'));
+
+            if (canMergeWithLyric) {
+              mergedLines.add(_mergeChordLyric(line, nextLine));
+              i += 2;
+            } else {
+              // Standalone chord line (intro/interlude) -> wrap every chord
+              final chords = _chordFindRegex
+                  .allMatches(trimmed)
+                  .map((m) => m.group(0)!)
+                  .toList();
+              if (chords.isNotEmpty) {
+                mergedLines.add(chords.map((c) => '[$c]').join('  '));
+              } else {
+                mergedLines.add(line);
+              }
+              i++;
+            }
           } else {
             mergedLines.add(line);
             i++;
@@ -358,7 +398,7 @@ class SmartPasteConverter {
       final cleanedBody = mergedLines.join('\n');
       final bodyTrimmed = _collapseBlankLines(cleanedBody);
 
-      // 6. Detect true key
+      // 6. Detect true key from all chords (inline + standalone)
       final allChords = extractAllChords(bodyTrimmed);
       final detectedKey = allChords.isNotEmpty
           ? detectKeyFromChords(allChords)
@@ -382,6 +422,94 @@ class SmartPasteConverter {
   }
 
   // ---------- INTERNAL ----------
+
+  static String _rejoinFragmentedLines(String text) {
+    final lines = text.split('\n');
+
+    bool isFragmentLine(String l) {
+      final t = l.trim();
+      if (t.isEmpty) return false;
+      if (t.startsWith('{') && t.endsWith('}')) return false;
+      if (_isAsciiTabLine(t)) return false;
+      if (_isLegendLine(t) || _isAuthorTipLine(t)) return false;
+      if (t.startsWith('[') &&
+          t.endsWith(']') &&
+          !_inlineChordRegex.hasMatch(t)) {
+        return false; // section header [Intro] etc.
+      }
+
+      final noChords = t.replaceAll(_inlineChordStripRegex, '').trim();
+      if (noChords.isEmpty) {
+        final chordCount = _inlineChordRegex.allMatches(t).length;
+        if (chordCount >= 2) return false; // standalone multi-chord line
+        return true; // single chord fragment
+      }
+
+      final words = noChords
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .length;
+      return words <= 2 && t.length <= 28;
+    }
+
+    final out = <String>[];
+    var i = 0;
+
+    while (i < lines.length) {
+      final cur = lines[i];
+      if (!isFragmentLine(cur)) {
+        out.add(cur);
+        i++;
+        continue;
+      }
+
+      var j = i;
+      while (j < lines.length && isFragmentLine(lines[j])) {
+        j++;
+      }
+
+      final runLen = j - i;
+      if (runLen >= 3 ||
+          (runLen == 2 &&
+              (_inlineChordRegex.hasMatch(lines[i]) ||
+                  _inlineChordRegex.hasMatch(lines[i + 1]) ||
+                  lines[i].trim().length <= 12 ||
+                  lines[i + 1].trim().length <= 12))) {
+        var merged = lines[i].trim();
+        for (var k = i + 1; k < j; k++) {
+          final next = lines[k].trim();
+          final prevNoChord = merged.replaceAll(_inlineChordStripRegex, '');
+          final nextTextOnly = next.replaceAll(_inlineChordStripRegex, '');
+          final nextStartsWithChord =
+              _inlineChordRegex.hasMatch(next) && next.startsWith('[');
+
+          bool joinNoSpace = false;
+
+          // Case: "Sab" + "[C]ay" -> "Sab[C]ay" (chord mid-word, no newline/space)
+          if (nextStartsWithChord &&
+              prevNoChord.length <= 4 &&
+              !prevNoChord.contains(' ') &&
+              nextTextOnly.length <= 4) {
+            joinNoSpace = true;
+          }
+
+          // Case: "...[" + "]..." accidental bracket split
+          if (merged.endsWith('[') || next.startsWith(']')) {
+            joinNoSpace = true;
+          }
+
+          merged += (joinNoSpace ? '' : ' ') + next;
+        }
+        out.add(merged);
+        i = j;
+      } else {
+        out.add(cur);
+        i++;
+      }
+    }
+
+    return out.join('\n');
+  }
 
   static bool _isAsciiTabLine(String line) {
     var l = line.trim();
@@ -444,17 +572,16 @@ class SmartPasteConverter {
   }
 
   static String _mergeChordLyric(String chordLine, String lyricLine) {
-    if (_inlineChordRegex.hasMatch(chordLine)) {
-      final strippedChords =
-          chordLine.replaceAll(RegExp(r'\s+'), ' ').trim();
-      return '$strippedChords$lyricLine';
+    final trimmedChords = chordLine.trim();
+    if (_inlineChordRegex.hasMatch(trimmedChords)) {
+      return '$trimmedChords$lyricLine';
     }
 
     final matches = _chordFindRegex.allMatches(chordLine).toList();
     if (matches.isEmpty) return lyricLine;
 
     final buffer = StringBuffer();
-    int lyricIndex = 0;
+    var lyricIndex = 0;
 
     for (final m in matches) {
       final chord = m.group(0)!;
@@ -478,7 +605,7 @@ class SmartPasteConverter {
 
   static String _collapseBlankLines(String text) {
     final out = <String>[];
-    bool lastBlank = false;
+    var lastBlank = false;
     for (final line in text.split('\n')) {
       final isBlank = line.trim().isEmpty;
       if (isBlank && lastBlank) continue;

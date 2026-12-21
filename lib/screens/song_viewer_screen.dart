@@ -129,6 +129,26 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
     });
   }
 
+  String _buildSongContent({
+    required String title,
+    required String artist,
+    required String key,
+    required String body,
+    required bool hasChords,
+  }) {
+    final meta = StringBuffer();
+    meta.writeln('{title: $title}');
+    meta.writeln('{artist: $artist}');
+    meta.writeln('{key: $key}');
+    if (_song.capo > 0) meta.writeln('{capo: ${_song.capo}}');
+    if (_song.tempo > 0) meta.writeln('{tempo: ${_song.tempo}}');
+    if (_youtubeId != null) meta.writeln('{youtube: $_youtubeId}');
+    if (_localAudioPath != null) meta.writeln('{local_audio: $_localAudioPath}');
+    meta.writeln();
+    meta.write(body);
+    return meta.toString();
+  }
+
   Future<void> _runScraper() async {
     final scraper = _scraper;
     if (scraper == null) return;
@@ -145,28 +165,21 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
       if (!mounted) return;
 
       if (outcome.success) {
-        final key = outcome.key ?? _parsed.key;
-        final cleanBody = SmartPasteConverter.stripMetadata(
-          outcome.chordProBody!,
+        final cleanBody =
+            SmartPasteConverter.stripMetadata(outcome.chordProBody!);
+        final key = outcome.key ??
+            SmartPasteConverter.detectKeyFromContent(cleanBody);
+
+        final content = _buildSongContent(
+          title: _song.title.isEmpty ? title : _song.title,
+          artist: _song.artist.isEmpty ? artist : _song.artist,
+          key: key,
+          body: cleanBody,
+          hasChords: true,
         );
 
-        final metaBuffer = StringBuffer();
-        metaBuffer.writeln(
-            '{title: ${_song.title.isEmpty ? title : _song.title}}');
-        metaBuffer.writeln(
-            '{artist: ${_song.artist.isEmpty ? artist : _song.artist}}');
-        metaBuffer.writeln('{key: $key}');
-        if (_song.capo > 0) metaBuffer.writeln('{capo: ${_song.capo}}');
-        if (_song.tempo > 0) metaBuffer.writeln('{tempo: ${_song.tempo}}');
-        if (_youtubeId != null) metaBuffer.writeln('{youtube: $_youtubeId}');
-        if (_localAudioPath != null) {
-          metaBuffer.writeln('{local_audio: $_localAudioPath}');
-        }
-        metaBuffer.writeln();
-        metaBuffer.write(cleanBody);
-
         final updated = _song.copyWith(
-          content: metaBuffer.toString(),
+          content: content,
           key: key,
           updatedAt: DateTime.now().millisecondsSinceEpoch,
         );
@@ -231,7 +244,6 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
       return;
     }
 
-    final key = fetch.key ?? _parsed.key;
     String rawBody = '';
     if (fetch.status == ChordFetchStatus.chordSheet &&
         fetch.chordSheetText != null) {
@@ -240,24 +252,21 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
       rawBody = fetch.lyricsOnly!;
     }
     final cleanBody = SmartPasteConverter.stripMetadata(rawBody);
+    final detectedKey = SmartPasteConverter.extractAllChords(cleanBody).isNotEmpty
+        ? SmartPasteConverter.detectKeyFromContent(cleanBody)
+        : (fetch.key ?? _parsed.key);
 
-    final metaBuffer = StringBuffer();
-    metaBuffer
-        .writeln('{title: ${_song.title.isEmpty ? fetch.trackName : _song.title}}');
-    metaBuffer
-        .writeln('{artist: ${_song.artist.isEmpty ? fetch.artist : _song.artist}}');
-    metaBuffer.writeln('{key: $key}');
-    if (_song.capo > 0) metaBuffer.writeln('{capo: ${_song.capo}}');
-    if (_song.tempo > 0) metaBuffer.writeln('{tempo: ${_song.tempo}}');
-    if (_youtubeId != null) metaBuffer.writeln('{youtube: $_youtubeId}');
-    if (_localAudioPath != null) {
-      metaBuffer.writeln('{local_audio: $_localAudioPath}');
-    }
-    metaBuffer.writeln();
-    metaBuffer.write(cleanBody);
+    final content = _buildSongContent(
+      title: _song.title.isEmpty ? fetch.trackName : _song.title,
+      artist: _song.artist.isEmpty ? fetch.artist : _song.artist,
+      key: detectedKey,
+      body: cleanBody,
+      hasChords: fetch.status == ChordFetchStatus.chordSheet,
+    );
 
     final updated = _song.copyWith(
-      content: metaBuffer.toString(),
+      content: content,
+      key: detectedKey,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     await widget.repository.save(updated);
@@ -299,12 +308,21 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
       return;
     }
 
-    final meta = _extractMetadata(_song.content);
-    final updatedContent =
-        meta.trim().isEmpty ? body : '${meta.trim()}\n\n$body';
+    final key = SmartPasteConverter.extractAllChords(body).isNotEmpty
+        ? SmartPasteConverter.detectKeyFromContent(body)
+        : _parsed.key;
+
+    final content = _buildSongContent(
+      title: _song.title.isEmpty ? _parsed.title : _song.title,
+      artist: _song.artist.isEmpty ? _parsed.artist : _song.artist,
+      key: key,
+      body: body,
+      hasChords: SmartPasteConverter.extractAllChords(body).isNotEmpty,
+    );
 
     final updated = _song.copyWith(
-      content: updatedContent,
+      content: content,
+      key: key,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
 
@@ -322,30 +340,6 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         ),
       );
     }
-  }
-
-  String _extractMetadata(String content) {
-    final metaLines = <String>[];
-    for (final line in content.split('\n')) {
-      final t = line.trim();
-      if (t.startsWith('{') && t.endsWith('}')) {
-        final inner = t.substring(1, t.length - 1).trim();
-        final key = inner.split(':').first.trim().toLowerCase();
-        if (const [
-          'title',
-          'artist',
-          'key',
-          'capo',
-          'tempo',
-          'youtube',
-          'local_audio',
-          'local-audio',
-        ].contains(key)) {
-          metaLines.add(t);
-        }
-      }
-    }
-    return metaLines.join('\n');
   }
 
   String _stripMetadata(String content) {

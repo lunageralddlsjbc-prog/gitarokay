@@ -225,11 +225,77 @@ class BackgroundChordScraper {
 
     const extractContentJs = '''
 (function() {
-  function textOf(el) { return (el.innerText || el.textContent || '').trim(); }
+  function isBlock(el) {
+    var tag = el.tagName;
+    if (['DIV','P','LI','TR','H1','H2','H3','H4','H5','H6','PRE','SECTION','ARTICLE','BLOCKQUOTE','TABLE','UL','OL','TD'].indexOf(tag) !== -1) return true;
+    try {
+      var d = window.getComputedStyle(el).display;
+      return d === 'block' || d === 'flex' || d === 'grid' || d === 'list-item' || d === 'table' || d === 'table-row';
+    } catch (e) {
+      return false;
+    }
+  }
+  function isChordSpan(el) {
+    var cls = (el.className || '') + ' ' + (el.id || '');
+    return /chord/i.test(cls);
+  }
+  function walk(node, out) {
+    if (node.nodeType === 3) {
+      out.push(node.nodeValue);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    var tag = node.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'SVG' || tag === 'IFRAME' || tag === 'HEAD') return;
+    if (tag === 'BR') { out.push('\n'); return; }
+
+    var block = isBlock(node);
+    if (block) out.push('\n');
+
+    if (isChordSpan(node)) {
+      var t = (node.innerText || node.textContent || '').trim();
+      if (t) out.push('[' + t + ']');
+      if (block) out.push('\n');
+      return;
+    }
+
+    var prevWasInlineEl = false;
+    var prevWasChord = false;
+    for (var i = 0; i < node.childNodes.length; i++) {
+      var ch = node.childNodes[i];
+      var chIsChord = ch.nodeType === 1 && isChordSpan(ch);
+      var chIsInlineEl = ch.nodeType === 1 && !isBlock(ch) && ch.tagName !== 'BR';
+      if (chIsInlineEl && !chIsChord && prevWasInlineEl && !prevWasChord && out.length > 0) {
+        var last = out[out.length - 1];
+        if (last && !/\s$/.test(last) && !/^\s/.test(ch.textContent || '')) {
+          out.push(' ');
+        }
+      }
+      walk(ch, out);
+      if (chIsInlineEl) {
+        prevWasInlineEl = true;
+        prevWasChord = chIsChord;
+      } else if (ch.nodeType === 3 && (ch.nodeValue || '').trim() !== '') {
+        prevWasInlineEl = false;
+        prevWasChord = false;
+      } else if (ch.nodeType === 1 && isBlock(ch)) {
+        prevWasInlineEl = false;
+        prevWasChord = false;
+      }
+    }
+
+    if (block) out.push('\n');
+  }
+  function extractFrom(el) {
+    var out = [];
+    walk(el, out);
+    return out.join('').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
   var best = '';
   var pres = document.querySelectorAll('pre');
   for (var i = 0; i < pres.length; i++) {
-    var t = textOf(pres[i]);
+    var t = extractFrom(pres[i]);
     if (t.length > best.length) best = t;
   }
   if (best.length < 200) {
@@ -237,13 +303,13 @@ class BackgroundChordScraper {
     for (var s = 0; s < sels.length; s++) {
       var els = document.querySelectorAll(sels[s]);
       for (var k = 0; k < els.length; k++) {
-        var t2 = textOf(els[k]);
+        var t2 = extractFrom(els[k]);
         if (t2.length > best.length) best = t2;
       }
     }
   }
   if (best.length < 100 && document.body) {
-    best = (document.body.innerText || '').trim();
+    best = extractFrom(document.body);
   }
   return best;
 })();
@@ -268,7 +334,9 @@ class BackgroundChordScraper {
         if (finalText.isEmpty) continue;
 
         final chords = SmartPasteConverter.extractAllChords(finalText);
-        final key = SmartPasteConverter.detectKeyFromChords(chords);
+        final key = chords.isNotEmpty
+            ? SmartPasteConverter.detectKeyFromChords(chords)
+            : (initialKey ?? 'C');
         return ChordScrapeOutcome(
           chordProBody: finalText,
           key: key,
