@@ -146,6 +146,10 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
 
       if (outcome.success) {
         final key = outcome.key ?? _parsed.key;
+        final cleanBody = SmartPasteConverter.stripMetadata(
+          outcome.chordProBody!,
+        );
+
         final metaBuffer = StringBuffer();
         metaBuffer.writeln(
             '{title: ${_song.title.isEmpty ? title : _song.title}}');
@@ -159,7 +163,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           metaBuffer.writeln('{local_audio: $_localAudioPath}');
         }
         metaBuffer.writeln();
-        metaBuffer.write(outcome.chordProBody!);
+        metaBuffer.write(cleanBody);
 
         final updated = _song.copyWith(
           content: metaBuffer.toString(),
@@ -228,6 +232,15 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
     }
 
     final key = fetch.key ?? _parsed.key;
+    String rawBody = '';
+    if (fetch.status == ChordFetchStatus.chordSheet &&
+        fetch.chordSheetText != null) {
+      rawBody = fetch.chordSheetText!;
+    } else if (fetch.lyricsOnly != null) {
+      rawBody = fetch.lyricsOnly!;
+    }
+    final cleanBody = SmartPasteConverter.stripMetadata(rawBody);
+
     final metaBuffer = StringBuffer();
     metaBuffer
         .writeln('{title: ${_song.title.isEmpty ? fetch.trackName : _song.title}}');
@@ -241,13 +254,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
       metaBuffer.writeln('{local_audio: $_localAudioPath}');
     }
     metaBuffer.writeln();
-
-    if (fetch.status == ChordFetchStatus.chordSheet &&
-        fetch.chordSheetText != null) {
-      metaBuffer.write(fetch.chordSheetText!);
-    } else if (fetch.lyricsOnly != null) {
-      metaBuffer.write(fetch.lyricsOnly!);
-    }
+    metaBuffer.write(cleanBody);
 
     final updated = _song.copyWith(
       content: metaBuffer.toString(),

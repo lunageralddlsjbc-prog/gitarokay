@@ -141,21 +141,45 @@ class BackgroundChordScraper {
     return out;
   }
 
+  int _scoreUrl(String url) {
+    final u = url.toLowerCase();
+    int score = 0;
+    if (u.contains('-tab-') ||
+        u.contains('/tab/') ||
+        u.contains('/tabs/') ||
+        u.contains('fingerstyle')) {
+      score -= 100;
+    }
+    if (u.contains('-chords-') ||
+        u.contains('/chords/') ||
+        u.contains('chords')) {
+      score += 50;
+    }
+    final idx = _priorityDomains.indexWhere((d) => u.contains(d));
+    if (idx != -1) score += (30 - idx);
+    return score;
+  }
+
   Future<ChordScrapeOutcome> fetch({
     required String artist,
     required String title,
     String? initialKey,
   }) async {
-    final query = '$artist $title guitar chords'.trim();
+    final queries = <String>[
+      '$artist $title chords -tab'.trim(),
+      '$artist $title guitar chords'.trim(),
+    ];
+
     List<String> urls = [];
 
-    for (final endpoint in _searchEndpoints) {
-      final searchUrl = '$endpoint?q=${Uri.encodeComponent(query)}';
-      try {
-        await _loadAndWait(searchUrl);
-        await Future.delayed(const Duration(milliseconds: 400));
+    for (final query in queries) {
+      for (final endpoint in _searchEndpoints) {
+        final searchUrl = '$endpoint?q=${Uri.encodeComponent(query)}';
+        try {
+          await _loadAndWait(searchUrl);
+          await Future.delayed(const Duration(milliseconds: 400));
 
-        const extractHrefsJs = '''
+          const extractHrefsJs = '''
 (function() {
   var hrefs = [];
   var links = document.querySelectorAll('a.result__a, a.result__url');
@@ -176,33 +200,28 @@ class BackgroundChordScraper {
 })();
 ''';
 
-        final jsonStr = await _runJs(extractHrefsJs);
-        if (jsonStr == null || jsonStr.isEmpty) continue;
-        try {
-          final decoded = jsonDecode(jsonStr);
-          final raw = (decoded as List).map((e) => e.toString()).toList();
-          urls = _extractTargetUrls(raw);
-          if (urls.isNotEmpty) break;
+          final jsonStr = await _runJs(extractHrefsJs);
+          if (jsonStr == null || jsonStr.isEmpty) continue;
+          try {
+            final decoded = jsonDecode(jsonStr);
+            final raw = (decoded as List).map((e) => e.toString()).toList();
+            urls = _extractTargetUrls(raw);
+            if (urls.isNotEmpty) break;
+          } catch (_) {
+            continue;
+          }
         } catch (_) {
           continue;
         }
-      } catch (_) {
-        continue;
       }
+      if (urls.isNotEmpty) break;
     }
 
     if (urls.isEmpty) {
       return const ChordScrapeOutcome(error: 'No search results');
     }
 
-    urls.sort((a, b) {
-      final ai = _priorityDomains.indexWhere((d) => a.contains(d));
-      final bi = _priorityDomains.indexWhere((d) => b.contains(d));
-      if (ai == -1 && bi == -1) return 0;
-      if (ai == -1) return 1;
-      if (bi == -1) return -1;
-      return ai.compareTo(bi);
-    });
+    urls.sort((a, b) => _scoreUrl(b).compareTo(_scoreUrl(a)));
 
     const extractContentJs = '''
 (function() {
@@ -230,19 +249,24 @@ class BackgroundChordScraper {
 })();
 ''';
 
-    for (var i = 0; i < urls.length && i < 3; i++) {
+    for (var i = 0; i < urls.length && i < 4; i++) {
       final url = urls[i];
+      if (_scoreUrl(url) <= -50) continue;
       try {
         await _loadAndWait(url, timeout: const Duration(seconds: 15));
         await Future.delayed(const Duration(milliseconds: 600));
         final text = await _runJs(extractContentJs);
         if (text == null || text.trim().isEmpty) continue;
-        final cleaned = text.trim();
+
+        final cleaned = SmartPasteConverter.cleanRawText(text);
         final score = SmartPasteConverter.scoreChordSheet(cleaned);
         if (score < 3) continue;
+
         final converted = SmartPasteConverter.convert(cleaned);
-        final finalText = (converted ?? cleaned).trim();
+        var finalText = (converted ?? cleaned).trim();
+        finalText = SmartPasteConverter.stripMetadata(finalText);
         if (finalText.isEmpty) continue;
+
         final chords = SmartPasteConverter.extractAllChords(finalText);
         final key = SmartPasteConverter.detectKeyFromChords(chords);
         return ChordScrapeOutcome(
