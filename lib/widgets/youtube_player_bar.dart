@@ -71,8 +71,10 @@ class _YoutubePlayerBarState extends State<YoutubePlayerBar> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
+      width: double.infinity,
       color: theme.colorScheme.surfaceContainerHighest,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
@@ -110,8 +112,14 @@ class _YoutubePlayerBarState extends State<YoutubePlayerBar> {
           ),
           if (!_collapsed)
             SizedBox(
-              height: 200,
-              child: YoutubePlayer(controller: _controller),
+              width: double.infinity,
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: YoutubePlayer(
+                  controller: _controller,
+                  aspectRatio: 16 / 9,
+                ),
+              ),
             ),
         ],
       ),

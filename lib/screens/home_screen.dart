@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/song.dart';
 import '../providers/settings_provider.dart';
 import '../services/chordpro_parser.dart';
+import '../services/lyrics_chord_fetcher.dart';
 import '../services/smart_paste_converter.dart';
 import '../services/song_repository.dart';
 import '../services/youtube_search_service.dart';
@@ -193,39 +194,60 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (selected == null) return;
 
-    // Auto-fetch captions if available
-    String? captions;
-    try {
-      captions = await YoutubeSearchService.fetchCaptions(selected.videoId);
-    } catch (_) {
-      captions = null;
+    // Show loading indicator while fetching lyrics
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Fetching lyrics & chords...')),
+      );
     }
+
+    final key = 'C';
+    final fetch = await LyricsChordFetcher.fetchWithFallback(
+      rawTitle: selected.title,
+      author: selected.author,
+      videoId: selected.videoId,
+      key: key,
+      captionsFetcher: YoutubeSearchService.fetchCaptions,
+    );
+
     if (!mounted) return;
 
     final now = DateTime.now().millisecondsSinceEpoch;
     final String content;
-    if (captions != null && captions.trim().isNotEmpty) {
-      content = '''{title: ${selected.title}}
-{artist: ${selected.author}}
-{youtube: ${selected.videoId}}
-{key: C}
+    final bool usedFallback;
 
-{comment: Auto-fetched Lyrics}
-$captions
+    if (fetch != null && fetch.hasLyrics) {
+      usedFallback = false;
+      final body = fetch.chordProBody ?? fetch.lyrics!;
+      content = '''{title: ${fetch.trackName}}
+{artist: ${fetch.artist}}
+{youtube: ${selected.videoId}}
+{key: $key}
+
+$body
 ''';
     } else {
-      content = '''{title: ${selected.title}}
-{artist: ${selected.author}}
+      usedFallback = true;
+      final (artist, track) =
+          LyricsChordFetcher.cleanTitle(selected.title, author: selected.author);
+      final fallback =
+          LyricsChordFetcher.fallbackTimelineBody(key: key);
+      content = '''{title: $track}
+{artist: $artist}
 {youtube: ${selected.videoId}}
-{key: C}
-''';
+{key: $key}
+
+$fallback''';
     }
+
+    final (cleanArtist, cleanTrack) =
+        LyricsChordFetcher.cleanTitle(selected.title, author: selected.author);
 
     final song = Song(
       id: now.toString(),
-      title: selected.title,
-      artist: selected.author,
-      key: 'C',
+      title: fetch?.trackName ?? cleanTrack,
+      artist: fetch?.artist ?? cleanArtist,
+      key: key,
       youtube: selected.videoId,
       content: content,
       createdAt: now,
@@ -236,14 +258,27 @@ $captions
 
     if (!mounted) return;
     setState(() => _query = '');
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => EditorScreen(
-          repository: widget.repository,
-          existing: song,
+
+    if (usedFallback) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SongViewerScreen(
+            song: song,
+            repository: widget.repository,
+            autoStartRecorder: true,
+          ),
         ),
-      ),
-    );
+      );
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SongViewerScreen(
+            song: song,
+            repository: widget.repository,
+          ),
+        ),
+      );
+    }
     if (mounted) setState(() {});
   }
 

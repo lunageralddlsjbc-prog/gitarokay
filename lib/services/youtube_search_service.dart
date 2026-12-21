@@ -66,8 +66,6 @@ class YoutubeSearchService {
     return [];
   }
 
-  /// Fetches public YouTube closed captions (VTT) via Invidious.
-  /// Returns plain text lyrics, or null if captions are unavailable.
   static Future<String?> fetchCaptions(String videoId) async {
     if (videoId.isEmpty) return null;
 

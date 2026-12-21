@@ -6,9 +6,11 @@ import '../models/song.dart';
 import '../providers/settings_provider.dart';
 import '../services/chord_database.dart';
 import '../services/chordpro_parser.dart';
+import '../services/lyrics_chord_fetcher.dart';
 import '../services/smart_paste_converter.dart';
 import '../services/song_repository.dart';
 import '../services/transposer.dart';
+import '../services/youtube_search_service.dart';
 import '../services/youtube_utils.dart';
 import '../widgets/chord_diagram_dialog.dart';
 import '../widgets/chord_recorder_panel.dart';
@@ -19,11 +21,13 @@ import 'editor_screen.dart';
 class SongViewerScreen extends StatefulWidget {
   final Song song;
   final SongRepository repository;
+  final bool autoStartRecorder;
 
   const SongViewerScreen({
     super.key,
     required this.song,
     required this.repository,
+    this.autoStartRecorder = false,
   });
 
   @override
@@ -35,6 +39,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   late ParsedSong _parsed;
   int _transpose = 0;
   bool _dbLoaded = false;
+  bool _fetchingLyrics = false;
 
   bool _autoScrollEnabled = false;
   double _autoScrollSpeed = 1.0;
@@ -61,6 +66,9 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
     _parsed = ChordProParser.parse(_song.content);
     _youtubeId = extractYoutubeVideoId(_song.youtube);
     _localAudioPath = _song.localAudio.isNotEmpty ? _song.localAudio : null;
+    if (widget.autoStartRecorder && _isBodyEmpty(_parsed)) {
+      _recorderMode = true;
+    }
     _loadDatabase();
   }
 
@@ -86,6 +94,59 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         section.lines.isEmpty ||
         section.lines.every(
             (line) => line.text.trim().isEmpty && line.chords.isEmpty));
+  }
+
+  Future<void> _autoFetchLyrics() async {
+    setState(() => _fetchingLyrics = true);
+
+    final rawTitle = _song.title.isEmpty ? _parsed.title : _song.title;
+    final artist = _song.artist.isEmpty ? _parsed.artist : _song.artist;
+    final key = _parsed.key.isNotEmpty ? _parsed.key : 'C';
+
+    final result = await LyricsChordFetcher.fetchWithFallback(
+      rawTitle: rawTitle,
+      author: artist,
+      videoId: _youtubeId,
+      key: key,
+      captionsFetcher: YoutubeSearchService.fetchCaptions,
+    );
+
+    if (!mounted) return;
+    setState(() => _fetchingLyrics = false);
+
+    if (result != null && result.hasLyrics) {
+      final metaBuffer = StringBuffer();
+      metaBuffer.writeln('{title: ${_song.title.isEmpty ? result.trackName : _song.title}}');
+      metaBuffer.writeln('{artist: ${_song.artist.isEmpty ? result.artist : _song.artist}}');
+      metaBuffer.writeln('{key: $key}');
+      if (_song.capo > 0) metaBuffer.writeln('{capo: ${_song.capo}}');
+      if (_song.tempo > 0) metaBuffer.writeln('{tempo: ${_song.tempo}}');
+      if (_youtubeId != null) metaBuffer.writeln('{youtube: $_youtubeId}');
+      if (_localAudioPath != null) metaBuffer.writeln('{local_audio: $_localAudioPath}');
+      metaBuffer.writeln();
+      metaBuffer.write(result.chordProBody ?? result.lyrics!);
+
+      final updated = _song.copyWith(
+        content: metaBuffer.toString(),
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      await widget.repository.save(updated);
+
+      if (!mounted) return;
+      setState(() {
+        _song = updated;
+        _parsed = ChordProParser.parse(updated.content);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Fetched lyrics from ${result.source}')),
+      );
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No lyrics found. Try Smart Paste.')),
+        );
+      }
+    }
   }
 
   Future<void> _pasteLyricsFromClipboard() async {
@@ -287,7 +348,6 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           _localAudioPath =
               _song.localAudio.isNotEmpty ? _song.localAudio : null;
         } else {
-          // Song was deleted from editor - pop back to home
           Navigator.of(context).popUntil((route) => route.isFirst);
           return;
         }
@@ -386,6 +446,17 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
             onPressed: _toggleRecorderMode,
           ),
           IconButton(
+            icon: _fetchingLyrics
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.auto_awesome),
+            tooltip: 'Auto-Fetch Lyrics & Chords',
+            onPressed: _fetchingLyrics ? null : _autoFetchLyrics,
+          ),
+          IconButton(
             icon: const Icon(Icons.smart_display),
             tooltip: 'Link YouTube URL/ID',
             onPressed: _linkYoutubeFromViewer,
@@ -471,12 +542,24 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Copy lyrics or a chord sheet to your clipboard, then tap below.',
+              'Auto-fetch lyrics from the internet, or paste from your clipboard.',
               style: theme.textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
+              onPressed: _fetchingLyrics ? null : _autoFetchLyrics,
+              icon: _fetchingLyrics
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome),
+              label: const Text('Auto-Fetch Lyrics & Chords'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
               onPressed: _pasteLyricsFromClipboard,
               icon: const Icon(Icons.content_paste),
               label: const Text('Paste Lyrics / Chords'),

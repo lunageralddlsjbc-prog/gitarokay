@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/song.dart';
 import '../services/chordpro_parser.dart';
+import '../services/lyrics_chord_fetcher.dart';
 import '../services/smart_paste_converter.dart';
 import '../services/song_repository.dart';
+import '../services/youtube_search_service.dart';
 import '../services/youtube_utils.dart';
 
 const _blankTemplate = '''{title: New Song}
@@ -51,6 +53,7 @@ class _EditorScreenState extends State<EditorScreen> {
   late final TextEditingController _contentController;
   late final TextEditingController _youtubeController;
   late final TextEditingController _audioController;
+  bool _fetchingLyrics = false;
 
   @override
   void initState() {
@@ -98,6 +101,69 @@ class _EditorScreenState extends State<EditorScreen> {
               : 'Pasted (already ChordPro)'),
         ),
       );
+    }
+  }
+
+  Future<void> _autoFetchLyrics() async {
+    final rawTitle = _titleController.text.trim();
+    final artist = _artistController.text.trim();
+    final videoId = extractYoutubeVideoId(_youtubeController.text);
+
+    if (rawTitle.isEmpty && videoId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Enter a title or link YouTube first')),
+      );
+      return;
+    }
+
+    setState(() => _fetchingLyrics = true);
+
+    final parsed = ChordProParser.parse(_contentController.text);
+    final key = parsed.key.isNotEmpty ? parsed.key : 'C';
+
+    final result = await LyricsChordFetcher.fetchWithFallback(
+      rawTitle: rawTitle.isEmpty ? 'Unknown Song' : rawTitle,
+      author: artist.isEmpty ? null : artist,
+      videoId: videoId,
+      key: key,
+      captionsFetcher: YoutubeSearchService.fetchCaptions,
+    );
+
+    if (!mounted) return;
+    setState(() => _fetchingLyrics = false);
+
+    if (result != null && result.hasLyrics) {
+      if (_titleController.text.trim().isEmpty) {
+        _titleController.text = result.trackName;
+      }
+      if (_artistController.text.trim().isEmpty) {
+        _artistController.text = result.artist;
+      }
+
+      final metaBuffer = StringBuffer();
+      metaBuffer.writeln('{title: ${result.trackName}}');
+      metaBuffer.writeln('{artist: ${result.artist}}');
+      if (videoId != null) metaBuffer.writeln('{youtube: $videoId}');
+      metaBuffer.writeln('{key: $key}');
+      metaBuffer.writeln();
+      metaBuffer.write(result.chordProBody ?? result.lyrics!);
+
+      _contentController.text = metaBuffer.toString();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Fetched lyrics from ${result.source}')),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No lyrics found. Try pasting manually.'),
+          ),
+        );
+      }
     }
   }
 
@@ -226,6 +292,17 @@ class _EditorScreenState extends State<EditorScreen> {
       appBar: AppBar(
         title: Text(widget.existing == null ? 'New Song' : 'Edit Song'),
         actions: [
+          IconButton(
+            onPressed: _fetchingLyrics ? null : _autoFetchLyrics,
+            icon: _fetchingLyrics
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.auto_awesome),
+            tooltip: 'Auto-Fetch Lyrics & Chords',
+          ),
           IconButton(
             onPressed: _smartPaste,
             icon: const Icon(Icons.content_paste),
