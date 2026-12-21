@@ -40,7 +40,6 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   final ScrollController _scrollController = ScrollController();
 
   int? _activeTimelineIndex;
-  Duration _lastSyncPosition = Duration.zero;
   final Map<int, GlobalKey> _chordKeys = {};
 
   String? _youtubeId;
@@ -85,8 +84,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
 
   void _startAutoScrollTimer() {
     _autoScrollTimer?.cancel();
-    _autoScrollTimer =
-        Timer.periodic(const Duration(milliseconds: 16), (_) {
+    _autoScrollTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
       if (!_scrollController.hasClients) return;
       final max = _scrollController.position.maxScrollExtent;
       final current = _scrollController.offset;
@@ -95,8 +93,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         if (mounted) setState(() => _autoScrollEnabled = false);
         return;
       }
-      final delta = _autoScrollSpeed * 0.6;
-      _scrollController.jumpTo((current + delta).clamp(0.0, max));
+      _scrollController.jumpTo((current + _autoScrollSpeed * 0.6).clamp(0.0, max));
     });
   }
 
@@ -116,7 +113,6 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
 
   void _onPlaybackPosition(Duration position) {
     if (_parsed.mode != ParseMode.timeline) return;
-    _lastSyncPosition = position;
     final posSeconds = position.inSeconds;
     int? activeIndex;
     for (var i = 0; i < _parsed.timelineChords.length; i++) {
@@ -134,8 +130,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
   }
 
   void _scrollToActiveChord(int index) {
-    final key = _chordKeys[index];
-    final ctx = key?.currentContext;
+    final ctx = _chordKeys[index]?.currentContext;
     if (ctx == null) return;
     Scrollable.ensureVisible(
       ctx,
@@ -251,12 +246,11 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           ],
         ),
         actions: [
-          if (_youtubeId == null)
-            IconButton(
-              icon: const Icon(Icons.smart_display),
-              tooltip: 'Link YouTube URL/ID',
-              onPressed: _linkYoutubeFromViewer,
-            ),
+          IconButton(
+            icon: const Icon(Icons.smart_display),
+            tooltip: 'Link YouTube URL/ID',
+            onPressed: _linkYoutubeFromViewer,
+          ),
           IconButton(
             icon: const Icon(Icons.edit),
             onPressed: _editSong,
@@ -284,10 +278,9 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
             child: _dbLoaded
                 ? NotificationListener<ScrollNotification>(
                     onNotification: (notification) {
-                      if (notification is ScrollStartNotification) {
-                        if (notification.dragDetails != null) {
-                          _pauseForTouch();
-                        }
+                      if (notification is ScrollStartNotification &&
+                          notification.dragDetails != null) {
+                        _pauseForTouch();
                       } else if (notification is ScrollEndNotification) {
                         _scheduleResume();
                       }
@@ -400,8 +393,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           const VerticalDivider(width: 16),
           IconButton(
             icon: const Icon(Icons.text_decrease),
-            onPressed: () =>
-                settings.setFontSize(settings.fontSize - 1),
+            onPressed: () => settings.setFontSize(settings.fontSize - 1),
             tooltip: 'Smaller text',
             visualDensity: VisualDensity.compact,
           ),
@@ -411,8 +403,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.text_increase),
-            onPressed: () =>
-                settings.setFontSize(settings.fontSize + 1),
+            onPressed: () => settings.setFontSize(settings.fontSize + 1),
             tooltip: 'Larger text',
             visualDensity: VisualDensity.compact,
           ),
@@ -510,19 +501,15 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
         final chord = sorted[i];
         final cPos = chord.position.clamp(0, line.text.length);
         if (cPos > pos) {
-          segments.add(_Segment(
-            chord: null,
-            text: line.text.substring(pos, cPos),
-          ));
+          segments.add(
+              _Segment(chord: null, text: line.text.substring(pos, cPos)));
           pos = cPos;
         }
         final nextPos = i < sorted.length - 1
             ? sorted[i + 1].position.clamp(pos, line.text.length)
             : line.text.length;
-        segments.add(_Segment(
-          chord: chord.name,
-          text: line.text.substring(pos, nextPos),
-        ));
+        segments.add(
+            _Segment(chord: chord.name, text: line.text.substring(pos, nextPos)));
         pos = nextPos;
       }
       if (segments.isEmpty) {
@@ -538,9 +525,7 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               GestureDetector(
-                onTap: seg.chord == null
-                    ? null
-                    : () => _onChordTap(seg.chord!),
+                onTap: seg.chord == null ? null : () => _onChordTap(seg.chord!),
                 child: Text(
                   seg.chord ?? ' ',
                   style: TextStyle(
@@ -552,10 +537,8 @@ class _SongViewerScreenState extends State<SongViewerScreen> {
                   ),
                 ),
               ),
-              Text(
-                seg.text.isEmpty ? ' ' : seg.text,
-                style: TextStyle(fontSize: fontSize),
-              ),
+              Text(seg.text.isEmpty ? ' ' : seg.text,
+                  style: TextStyle(fontSize: fontSize)),
             ],
           ),
         );

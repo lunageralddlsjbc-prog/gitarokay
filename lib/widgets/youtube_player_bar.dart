@@ -34,14 +34,8 @@ class _YoutubePlayerBarState extends State<YoutubePlayerBar> {
         loop: false,
       ),
     );
-    _listenPosition();
-  }
-
-  void _listenPosition() {
     _controller.videoStateStream.listen((state) {
-      if (widget.onPosition != null) {
-        widget.onPosition!(state.position);
-      }
+      widget.onPosition?.call(state.position);
     });
   }
 

@@ -49,9 +49,7 @@ class _AudioPlayerBarState extends State<AudioPlayerBar> {
         if (!mounted) return;
         setState(() => _playing = s.playing);
       });
-    } catch (_) {
-      // Ignore load failures; bar still renders.
-    }
+    } catch (_) {}
   }
 
   @override
@@ -85,41 +83,34 @@ class _AudioPlayerBarState extends State<AudioPlayerBar> {
     return Container(
       color: theme.colorScheme.surfaceContainerHighest,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: [
-          Row(
-            children: [
-              IconButton(
-                icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
-                onPressed: _togglePlay,
-                tooltip: _playing ? 'Pause' : 'Play',
-              ),
-              Text(formatSeconds(_position.inSeconds),
-                  style: const TextStyle(fontSize: 12)),
-              Expanded(
-                child: Slider(
-                  value: posMs,
-                  min: 0,
-                  max: maxMs,
-                  onChanged: (v) =>
-                      _player.seek(Duration(milliseconds: v.toInt())),
-                ),
-              ),
-              Text(formatSeconds(_duration.inSeconds),
-                  style: const TextStyle(fontSize: 12)),
-              TextButton(
-                onPressed: _cycleSpeed,
-                child: Text('${_speed.toStringAsFixed(2)}x'),
-              ),
-              if (widget.onClose != null)
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: widget.onClose,
-                  tooltip: 'Close audio',
-                ),
-            ],
+          IconButton(
+            icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
+            onPressed: _togglePlay,
           ),
+          Text(formatSeconds(_position.inSeconds),
+              style: const TextStyle(fontSize: 12)),
+          Expanded(
+            child: Slider(
+              value: posMs,
+              min: 0,
+              max: maxMs,
+              onChanged: (v) =>
+                  _player.seek(Duration(milliseconds: v.toInt())),
+            ),
+          ),
+          Text(formatSeconds(_duration.inSeconds),
+              style: const TextStyle(fontSize: 12)),
+          TextButton(
+            onPressed: _cycleSpeed,
+            child: Text('${_speed.toStringAsFixed(2)}x'),
+          ),
+          if (widget.onClose != null)
+            IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: widget.onClose,
+            ),
         ],
       ),
     );

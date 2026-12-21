@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../models/song.dart';
 import '../services/chordpro_parser.dart';
@@ -47,6 +48,7 @@ class _EditorScreenState extends State<EditorScreen> {
   late final TextEditingController _artistController;
   late final TextEditingController _contentController;
   late final TextEditingController _youtubeController;
+  late final TextEditingController _audioController;
 
   @override
   void initState() {
@@ -56,6 +58,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _artistController = TextEditingController(text: e?.artist ?? '');
     _contentController = TextEditingController(text: e?.content ?? '');
     _youtubeController = TextEditingController(text: e?.youtube ?? '');
+    _audioController = TextEditingController(text: e?.localAudio ?? '');
   }
 
   @override
@@ -64,6 +67,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _artistController.dispose();
     _contentController.dispose();
     _youtubeController.dispose();
+    _audioController.dispose();
     super.dispose();
   }
 
@@ -101,6 +105,16 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  Future<void> _linkLocalAudio() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg'],
+    );
+    if (result != null && result.files.single.path != null) {
+      setState(() => _audioController.text = result.files.single.path!);
+    }
+  }
+
   Future<void> _save() async {
     final content = _contentController.text.trim();
     if (content.isEmpty) {
@@ -121,6 +135,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final youtube = _youtubeController.text.trim().isNotEmpty
         ? _youtubeController.text.trim()
         : parsed.youtube;
+    final localAudio = _audioController.text.trim().isNotEmpty
+        ? _audioController.text.trim()
+        : parsed.localAudio;
 
     final song = Song(
       id: widget.existing?.id ?? now.toString(),
@@ -130,7 +147,7 @@ class _EditorScreenState extends State<EditorScreen> {
       capo: parsed.capo,
       tempo: parsed.tempo,
       youtube: youtube,
-      localAudio: parsed.localAudio,
+      localAudio: localAudio,
       content: content,
       createdAt: widget.existing?.createdAt ?? now,
       updatedAt: now,
@@ -150,6 +167,11 @@ class _EditorScreenState extends State<EditorScreen> {
             onPressed: _linkYoutube,
             icon: const Icon(Icons.smart_display),
             tooltip: 'Link YouTube URL/ID',
+          ),
+          IconButton(
+            onPressed: _linkLocalAudio,
+            icon: const Icon(Icons.audio_file),
+            tooltip: 'Link Local Audio',
           ),
           IconButton(
             onPressed: _save,
