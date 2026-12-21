@@ -1,0 +1,112 @@
+{
+  "chords": {
+    "C": {
+      "major": {"frets": [-1, 3, 2, 0, 1, 0], "fingers": [0, 3, 2, 0, 1, 0], "baseFret": 1},
+      "minor": {"frets": [-1, 3, 5, 5, 4, 3], "fingers": [0, 1, 3, 4, 2, 1], "baseFret": 3},
+      "7": {"frets": [-1, 3, 2, 3, 1, 0], "fingers": [0, 3, 2, 4, 1, 0], "baseFret": 1},
+      "maj7": {"frets": [-1, 3, 2, 0, 0, 0], "fingers": [0, 3, 2, 0, 0, 0], "baseFret": 1},
+      "m7": {"frets": [-1, 3, 5, 3, 4, 3], "fingers": [0, 1, 3, 1, 2, 1], "baseFret": 3},
+      "sus2": {"frets": [-1, 3, 0, 0, 1, 3], "fingers": [0, 3, 0, 0, 1, 4], "baseFret": 1},
+      "sus4": {"frets": [-1, 3, 3, 0, 1, 1], "fingers": [0, 3, 4, 0, 1, 2], "baseFret": 1}
+    },
+    "C#": {
+      "major": {"frets": [-1, 4, 6, 6, 6, 4], "fingers": [0, 1, 3, 3, 3, 1], "baseFret": 4},
+      "minor": {"frets": [-1, 4, 6, 6, 5, 4], "fingers": [0, 1, 3, 4, 2, 1], "baseFret": 4},
+      "7": {"frets": [-1, 4, 6, 4, 6, 4], "fingers": [0, 1, 3, 1, 4, 1], "baseFret": 4},
+      "maj7": {"frets": [-1, 4, 6, 5, 6, 4], "fingers": [0, 1, 3, 2, 4, 1], "baseFret": 4},
+      "m7": {"frets": [-1, 4, 6, 4, 5, 4], "fingers": [0, 1, 3, 1, 2, 1], "baseFret": 4},
+      "sus2": {"frets": [-1, 4, 6, 6, 4, 4], "fingers": [0, 1, 3, 4, 1, 1], "baseFret": 4},
+      "sus4": {"frets": [-1, 4, 6, 6, 7, 4], "fingers": [0, 1, 2, 3, 4, 1], "baseFret": 4}
+    },
+    "D": {
+      "major": {"frets": [-1, -1, 0, 2, 3, 2], "fingers": [0, 0, 0, 1, 3, 2], "baseFret": 1},
+      "minor": {"frets": [-1, -1, 0, 2, 3, 1], "fingers": [0, 0, 0, 2, 3, 1], "baseFret": 1},
+      "7": {"frets": [-1, -1, 0, 2, 1, 2], "fingers": [0, 0, 0, 2, 1, 3], "baseFret": 1},
+      "maj7": {"frets": [-1, -1, 0, 2, 2, 2], "fingers": [0, 0, 0, 1, 1, 1], "baseFret": 1},
+      "m7": {"frets": [-1, -1, 0, 2, 1, 1], "fingers": [0, 0, 0, 2, 1, 1], "baseFret": 1},
+      "sus2": {"frets": [-1, -1, 0, 2, 3, 0], "fingers": [0, 0, 0, 1, 3, 0], "baseFret": 1},
+      "sus4": {"frets": [-1, -1, 0, 2, 3, 3], "fingers": [0, 0, 0, 1, 3, 4], "baseFret": 1}
+    },
+    "Eb": {
+      "major": {"frets": [-1, 6, 8, 8, 8, 6], "fingers": [0, 1, 3, 3, 3, 1], "baseFret": 6},
+      "minor": {"frets": [-1, 6, 8, 8, 7, 6], "fingers": [0, 1, 3, 4, 2, 1], "baseFret": 6},
+      "7": {"frets": [-1, 6, 8, 6, 8, 6], "fingers": [0, 1, 3, 1, 4, 1], "baseFret": 6},
+      "maj7": {"frets": [-1, 6, 8, 7, 8, 6], "fingers": [0, 1, 3, 2, 4, 1], "baseFret": 6},
+      "m7": {"frets": [-1, 6, 8, 6, 7, 6], "fingers": [0, 1, 3, 1, 2, 1], "baseFret": 6},
+      "sus2": {"frets": [-1, 6, 8, 8, 6, 6], "fingers": [0, 1, 3, 4, 1, 1], "baseFret": 6},
+      "sus4": {"frets": [-1, 6, 8, 8, 9, 6], "fingers": [0, 1, 2, 3, 4, 1], "baseFret": 6}
+    },
+    "E": {
+      "major": {"frets": [0, 2, 2, 1, 0, 0], "fingers": [0, 2, 3, 1, 0, 0], "baseFret": 1},
+      "minor": {"frets": [0, 2, 2, 0, 0, 0], "fingers": [0, 2, 3, 0, 0, 0], "baseFret": 1},
+      "7": {"frets": [0, 2, 0, 1, 0, 0], "fingers": [0, 2, 0, 1, 0, 0], "baseFret": 1},
+      "maj7": {"frets": [0, 2, 1, 1, 0, 0], "fingers": [0, 3, 1, 2, 0, 0], "baseFret": 1},
+      "m7": {"frets": [0, 2, 0, 0, 0, 0], "fingers": [0, 2, 0, 0, 0, 0], "baseFret": 1},
+      "sus2": {"frets": [0, 2, 4, 4, 0, 0], "fingers": [0, 1, 3, 4, 0, 0], "baseFret": 1},
+      "sus4": {"frets": [0, 2, 2, 2, 0, 0], "fingers": [0, 1, 2, 3, 0, 0], "baseFret": 1}
+    },
+    "F": {
+      "major": {"frets": [1, 3, 3, 2, 1, 1], "fingers": [1, 3, 4, 2, 1, 1], "baseFret": 1},
+      "minor": {"frets": [1, 3, 3, 1, 1, 1], "fingers": [1, 3, 4, 1, 1, 1], "baseFret": 1},
+      "7": {"frets": [1, 3, 1, 2, 1, 1], "fingers": [1, 3, 1, 2, 1, 1], "baseFret": 1},
+      "maj7": {"frets": [1, 3, 3, 2, 1, 0], "fingers": [1, 3, 4, 2, 1, 0], "baseFret": 1},
+      "m7": {"frets": [1, 3, 1, 1, 1, 1], "fingers": [1, 3, 1, 1, 1, 1], "baseFret": 1},
+      "sus2": {"frets": [1, 3, 3, 0, 1, 1], "fingers": [1, 3, 4, 0, 1, 1], "baseFret": 1},
+      "sus4": {"frets": [1, 3, 3, 3, 1, 1], "fingers": [1, 2, 3, 4, 1, 1], "baseFret": 1}
+    },
+    "F#": {
+      "major": {"frets": [2, 4, 4, 3, 2, 2], "fingers": [1, 3, 4, 2, 1, 1], "baseFret": 2},
+      "minor": {"frets": [2, 4, 4, 2, 2, 2], "fingers": [1, 3, 4, 1, 1, 1], "baseFret": 2},
+      "7": {"frets": [2, 4, 2, 3, 2, 2], "fingers": [1, 3, 1, 2, 1, 1], "baseFret": 2},
+      "maj7": {"frets": [2, 4, 4, 3, 2, 1], "fingers": [1, 3, 4, 2, 1, 1], "baseFret": 2},
+      "m7": {"frets": [2, 4, 2, 2, 2, 2], "fingers": [1, 3, 1, 1, 1, 1], "baseFret": 2},
+      "sus2": {"frets": [2, 4, 4, 1, 2, 2], "fingers": [1, 3, 4, 0, 1, 1], "baseFret": 2},
+      "sus4": {"frets": [2, 4, 4, 4, 2, 2], "fingers": [1, 2, 3, 4, 1, 1], "baseFret": 2}
+    },
+    "G": {
+      "major": {"frets": [3, 2, 0, 0, 0, 3], "fingers": [2, 1, 0, 0, 0, 3], "baseFret": 1},
+      "minor": {"frets": [3, 5, 5, 3, 3, 3], "fingers": [1, 3, 4, 1, 1, 1], "baseFret": 3},
+      "7": {"frets": [3, 2, 0, 0, 0, 1], "fingers": [3, 2, 0, 0, 0, 1], "baseFret": 1},
+      "maj7": {"frets": [3, 2, 0, 0, 0, 2], "fingers": [3, 2, 0, 0, 0, 1], "baseFret": 1},
+      "m7": {"frets": [3, 5, 3, 3, 3, 3], "fingers": [1, 3, 1, 1, 1, 1], "baseFret": 3},
+      "sus2": {"frets": [3, 0, 0, 0, 3, 3], "fingers": [2, 0, 0, 0, 3, 4], "baseFret": 1},
+      "sus4": {"frets": [3, 3, 0, 0, 1, 3], "fingers": [2, 3, 0, 0, 1, 4], "baseFret": 1}
+    },
+    "Ab": {
+      "major": {"frets": [4, 6, 6, 5, 4, 4], "fingers": [1, 3, 4, 2, 1, 1], "baseFret": 4},
+      "minor": {"frets": [4, 6, 6, 4, 4, 4], "fingers": [1, 3, 4, 1, 1, 1], "baseFret": 4},
+      "7": {"frets": [4, 6, 4, 5, 4, 4], "fingers": [1, 3, 1, 2, 1, 1], "baseFret": 4},
+      "maj7": {"frets": [4, 6, 5, 5, 4, 3], "fingers": [2, 4, 3, 3, 1, 1], "baseFret": 4},
+      "m7": {"frets": [4, 6, 4, 4, 4, 4], "fingers": [1, 3, 1, 1, 1, 1], "baseFret": 4},
+      "sus2": {"frets": [4, 6, 6, 3, 4, 4], "fingers": [1, 3, 4, 0, 1, 1], "baseFret": 4},
+      "sus4": {"frets": [4, 6, 6, 6, 4, 4], "fingers": [1, 2, 3, 4, 1, 1], "baseFret": 4}
+    },
+    "A": {
+      "major": {"frets": [-1, 0, 2, 2, 2, 0], "fingers": [0, 0, 1, 2, 3, 0], "baseFret": 1},
+      "minor": {"frets": [-1, 0, 2, 2, 1, 0], "fingers": [0, 0, 2, 3, 1, 0], "baseFret": 1},
+      "7": {"frets": [-1, 0, 2, 0, 2, 0], "fingers": [0, 0, 2, 0, 3, 0], "baseFret": 1},
+      "maj7": {"frets": [-1, 0, 2, 1, 2, 0], "fingers": [0, 0, 2, 1, 3, 0], "baseFret": 1},
+      "m7": {"frets": [-1, 0, 2, 0, 1, 0], "fingers": [0, 0, 2, 0, 1, 0], "baseFret": 1},
+      "sus2": {"frets": [-1, 0, 2, 2, 0, 0], "fingers": [0, 0, 1, 2, 0, 0], "baseFret": 1},
+      "sus4": {"frets": [-1, 0, 2, 2, 3, 0], "fingers": [0, 0, 1, 2, 3, 0], "baseFret": 1}
+    },
+    "Bb": {
+      "major": {"frets": [-1, 1, 3, 3, 3, 1], "fingers": [0, 1, 3, 3, 3, 1], "baseFret": 1},
+      "minor": {"frets": [-1, 1, 3, 3, 2, 1], "fingers": [0, 1, 3, 4, 2, 1], "baseFret": 1},
+      "7": {"frets": [-1, 1, 3, 1, 3, 1], "fingers": [0, 1, 3, 1, 4, 1], "baseFret": 1},
+      "maj7": {"frets": [-1, 1, 3, 2, 3, 1], "fingers": [0, 1, 3, 2, 4, 1], "baseFret": 1},
+      "m7": {"frets": [-1, 1, 3, 1, 2, 1], "fingers": [0, 1, 3, 1, 2, 1], "baseFret": 1},
+      "sus2": {"frets": [-1, 1, 3, 3, 1, 1], "fingers": [0, 1, 3, 4, 1, 1], "baseFret": 1},
+      "sus4": {"frets": [-1, 1, 3, 3, 4, 1], "fingers": [0, 1, 2, 3, 4, 1], "baseFret": 1}
+    },
+    "B": {
+      "major": {"frets": [-1, 2, 4, 4, 4, 2], "fingers": [0, 1, 3, 3, 3, 1], "baseFret": 2},
+      "minor": {"frets": [-1, 2, 4, 4, 3, 2], "fingers": [0, 1, 3, 4, 2, 1], "baseFret": 2},
+      "7": {"frets": [-1, 2, 4, 2, 4, 2], "fingers": [0, 1, 3, 1, 4, 1], "baseFret": 2},
+      "maj7": {"frets": [-1, 2, 4, 3, 4, 2], "fingers": [0, 1, 3, 2, 4, 1], "baseFret": 2},
+      "m7": {"frets": [-1, 2, 4, 2, 3, 2], "fingers": [0, 1, 3, 1, 2, 1], "baseFret": 2},
+      "sus2": {"frets": [-1, 2, 4, 4, 2, 2], "fingers": [0, 1, 3, 4, 1, 1], "baseFret": 2},
+      "sus4": {"frets": [-1, 2, 4, 4, 5, 2], "fingers": [0, 1, 2, 3, 4, 1], "baseFret": 2}
+    }
+  }
+}
