@@ -179,7 +179,7 @@ class BackgroundChordScraper {
           await _loadAndWait(searchUrl);
           await Future.delayed(const Duration(milliseconds: 400));
 
-          const extractHrefsJs = '''
+          const extractHrefsJs = r'''
 (function() {
   var hrefs = [];
   var links = document.querySelectorAll('a.result__a, a.result__url');
@@ -223,7 +223,8 @@ class BackgroundChordScraper {
 
     urls.sort((a, b) => _scoreUrl(b).compareTo(_scoreUrl(a)));
 
-    const extractContentJs = '''
+    // Raw string: JS regex `/\s$/` keeps its literal `$`
+    const extractContentJs = r'''
 (function() {
   function isBlock(el) {
     var tag = el.tagName;
