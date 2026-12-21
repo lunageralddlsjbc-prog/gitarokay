@@ -22,12 +22,14 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          channel: 'stable'
           flutter-version: '3.29.0'
           cache: true
 
-      - name: Generate Android scaffolding (Gradle wrapper, resources)
-        run: flutter create --platforms=android --org com.gitaraokay .
+      - name: Ensure Android scaffolding (gradlew, wrapper, resources)
+        run: |
+          flutter create --platforms=android --org com.gitaraokay .
+          git checkout -- . || true
 
       - name: Install dependencies
         run: flutter pub get

@@ -1,14 +1,17 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../models/song.dart';
+import '../providers/settings_provider.dart';
 import '../services/chordpro_parser.dart';
 import '../services/song_repository.dart';
 import 'editor_screen.dart';
-import 'song_detail_screen.dart';
+import 'song_viewer_screen.dart';
+
+enum SortBy { recent, titleAZ, artistAZ }
 
 class HomeScreen extends StatefulWidget {
   final SongRepository repository;
-
   const HomeScreen({super.key, required this.repository});
 
   @override
@@ -17,6 +20,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String _query = '';
+  String _selectedKey = 'All';
+  ParseMode? _selectedFormat;
+  SortBy _sortBy = SortBy.recent;
+
+  static const _keyFilters = [
+    'All', 'C', 'C#', 'D', 'Eb', 'E', 'F', 'F#',
+    'G', 'Ab', 'A', 'Bb', 'B', 'Am', 'Em', 'Dm', 'Bm',
+  ];
 
   Future<void> _importFile() async {
     final result = await FilePicker.platform.pickFiles(
@@ -52,12 +63,181 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _openSettings() async {
+    final settings = context.read<SettingsProvider>();
+    await showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Theme',
+                  style: Theme.of(ctx).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              SegmentedButton<AppThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                      value: AppThemeMode.light,
+                      label: Text('Light'),
+                      icon: Icon(Icons.light_mode)),
+                  ButtonSegment(
+                      value: AppThemeMode.dark,
+                      label: Text('Dark'),
+                      icon: Icon(Icons.dark_mode)),
+                  ButtonSegment(
+                      value: AppThemeMode.amoled,
+                      label: Text('AMOLED'),
+                      icon: Icon(Icons.contrast)),
+                ],
+                selected: {settings.themeMode},
+                onSelectionChanged: (s) =>
+                    settings.setThemeMode(s.first),
+              ),
+              const SizedBox(height: 16),
+              Text('Font Size',
+                  style: Theme.of(ctx).textTheme.titleMedium),
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.text_decrease),
+                    onPressed: () =>
+                        settings.setFontSize(settings.fontSize - 1),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: settings.fontSize,
+                      min: 12,
+                      max: 28,
+                      divisions: 16,
+                      label: '${settings.fontSize.toStringAsFixed(0)}pt',
+                      onChanged: (v) => settings.setFontSize(v),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.text_increase),
+                    onPressed: () =>
+                        settings.setFontSize(settings.fontSize + 1),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text('Chord Color',
+                  style: Theme.of(ctx).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (var i = 0;
+                      i < SettingsProvider.chordColorPalette.length;
+                      i++)
+                    GestureDetector(
+                      onTap: () => settings.setChordColorIndex(i),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: SettingsProvider.chordColorPalette[i],
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: settings.chordColor ==
+                                    SettingsProvider.chordColorPalette[i]
+                                ? Theme.of(ctx).colorScheme.onSurface
+                                : Colors.transparent,
+                            width: 3,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Song> _applyFilters(List<Song> allSongs) {
+    final filtered = allSongs.where((song) {
+      if (_query.isNotEmpty) {
+        final q = _query.toLowerCase();
+        final parsed = ChordProParser.parse(song.content);
+        if (!song.title.toLowerCase().contains(q) &&
+            !song.artist.toLowerCase().contains(q) &&
+            !parsed.title.toLowerCase().contains(q) &&
+            !song.content.toLowerCase().contains(q)) {
+          return false;
+        }
+      }
+      if (_selectedKey != 'All') {
+        final parsed = ChordProParser.parse(song.content);
+        if (parsed.key != _selectedKey) return false;
+      }
+      if (_selectedFormat != null) {
+        final parsed = ChordProParser.parse(song.content);
+        if (parsed.mode != _selectedFormat) return false;
+      }
+      return true;
+    }).toList();
+
+    switch (_sortBy) {
+      case SortBy.recent:
+        filtered.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        break;
+      case SortBy.titleAZ:
+        filtered.sort((a, b) =>
+            a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        break;
+      case SortBy.artistAZ:
+        filtered.sort((a, b) =>
+            a.artist.toLowerCase().compareTo(b.artist.toLowerCase()));
+        break;
+    }
+    return filtered;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
     return Scaffold(
       appBar: AppBar(
         title: const Text('GitaraOkay'),
         centerTitle: false,
+        actions: [
+          PopupMenuButton<SortBy>(
+            icon: const Icon(Icons.sort),
+            tooltip: 'Sort',
+            onSelected: (v) => setState(() => _sortBy = v),
+            itemBuilder: (ctx) => [
+              CheckedPopupMenuItem(
+                value: SortBy.recent,
+                checked: _sortBy == SortBy.recent,
+                child: const Text('Recent'),
+              ),
+              CheckedPopupMenuItem(
+                value: SortBy.titleAZ,
+                checked: _sortBy == SortBy.titleAZ,
+                child: const Text('Title A-Z'),
+              ),
+              CheckedPopupMenuItem(
+                value: SortBy.artistAZ,
+                checked: _sortBy == SortBy.artistAZ,
+                child: const Text('Artist A-Z'),
+              ),
+            ],
+          ),
+          IconButton(
+            icon: Icon(settings.themeMode == AppThemeMode.amoled
+                ? Icons.contrast
+                : Icons.settings),
+            onPressed: _openSettings,
+            tooltip: 'Settings',
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () async {
@@ -96,6 +276,58 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: const Text('All'),
+                    selected: _selectedFormat == null,
+                    onSelected: (_) =>
+                        setState(() => _selectedFormat = null),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: const Text('Lyric+Chord'),
+                    selected: _selectedFormat == ParseMode.lyric,
+                    onSelected: (_) => setState(() =>
+                        _selectedFormat = _selectedFormat == ParseMode.lyric
+                            ? null
+                            : ParseMode.lyric),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: const Text('Chords-Only'),
+                    selected: _selectedFormat == ParseMode.timeline,
+                    onSelected: (_) => setState(() =>
+                        _selectedFormat =
+                            _selectedFormat == ParseMode.timeline
+                                ? null
+                                : ParseMode.timeline),
+                  ),
+                ),
+                const VerticalDivider(width: 12),
+                for (final key in _keyFilters)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      label: Text('Key: $key'),
+                      selected: _selectedKey == key,
+                      onSelected: (selected) => setState(
+                          () => _selectedKey = selected ? key : 'All'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: StreamBuilder<List<Song>>(
               stream: widget.repository.watchAll(),
@@ -105,26 +337,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 }
 
                 final allSongs = snapshot.data!;
-                final songs = _query.isEmpty
-                    ? allSongs
-                    : allSongs
-                        .where((s) =>
-                            s.title
-                                .toLowerCase()
-                                .contains(_query.toLowerCase()) ||
-                            s.artist
-                                .toLowerCase()
-                                .contains(_query.toLowerCase()))
-                        .toList();
+                final songs = _applyFilters(allSongs);
 
                 if (songs.isEmpty) {
                   return Center(
-                    child: Text(
-                      allSongs.isEmpty
-                          ? 'No songs yet\nTap + to create or the file icon to import.'
-                          : 'No matches',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium,
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        allSongs.isEmpty
+                            ? 'No songs yet.\nTap + to create or the file icon to import .cho / .txt.'
+                            : 'No matches for the current filters.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
                     ),
                   );
                 }
@@ -134,19 +359,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   itemCount: songs.length,
                   itemBuilder: (context, i) {
                     final song = songs[i];
+                    final parsed = ChordProParser.parse(song.content);
+                    final modeLabel = parsed.mode == ParseMode.timeline
+                        ? 'Chords-Only'
+                        : 'Lyric+Chord';
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
-                        title: Text(song.title.isEmpty
-                            ? 'Untitled'
-                            : song.title),
+                        title: Text(
+                          song.title.isEmpty ? 'Untitled' : song.title,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600),
+                        ),
                         subtitle: Text(
-                          '${song.artist.isEmpty ? 'Unknown artist' : song.artist}  ·  Key: ${song.key}  ·  Capo: ${song.capo}',
+                          '${song.artist.isEmpty ? 'Unknown artist' : song.artist}  ·  Key: ${song.key}  ·  Capo: ${song.capo}  ·  $modeLabel',
+                          style: const TextStyle(fontSize: 12),
                         ),
                         onTap: () async {
                           await Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) => SongDetailScreen(
+                              builder: (_) => SongViewerScreen(
                                 song: song,
                                 repository: widget.repository,
                               ),

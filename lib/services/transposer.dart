@@ -1,4 +1,3 @@
-
 class Transposer {
   static const _chromatic = [
     'C', 'C#', 'D', 'D#', 'E', 'F',
@@ -57,9 +56,8 @@ class Transposer {
 
     final newIdx = ((idx + semitones) % 12 + 12) % 12;
     final newRoot = _chromatic[newIdx];
-    final displayRoot = root.contains('b')
-        ? (_sharpToFlat[newRoot] ?? newRoot)
-        : newRoot;
+    final displayRoot =
+        root.contains('b') ? (_sharpToFlat[newRoot] ?? newRoot) : newRoot;
     return '$displayRoot$rest';
   }
 

@@ -1,4 +1,3 @@
-
 class ParsedChord {
   final String name;
   final int position;
@@ -107,8 +106,7 @@ class ChordProParser {
       }
     }
 
-    final hasTimeline =
-        bodyLines.any((line) => _timelineRegex.hasMatch(line));
+    final hasTimeline = bodyLines.any((line) => _timelineRegex.hasMatch(line));
     final mode = hasTimeline ? ParseMode.timeline : ParseMode.lyric;
 
     if (mode == ParseMode.timeline) {
@@ -153,9 +151,8 @@ class ChordProParser {
       final trimmed = raw.trim();
       if (trimmed.startsWith('{comment:') && trimmed.endsWith('}')) {
         flush();
-        currentName = trimmed
-            .substring('{comment:'.length, trimmed.length - 1)
-            .trim();
+        currentName =
+            trimmed.substring('{comment:'.length, trimmed.length - 1).trim();
         continue;
       }
 
@@ -203,7 +200,8 @@ class ChordProParser {
 
   static bool _isChordLike(String s) {
     if (s.trim().isEmpty) return false;
-    final first = s[0];
-    return first.codeUnitAt(0) >= 65 && first.codeUnitAt(0) <= 71; // A-G
+    if (s.contains(' ')) return false;
+    final code = s.codeUnitAt(0);
+    return code >= 65 && code <= 71; // A-G
   }
 }

@@ -6,6 +6,7 @@ abstract class SongRepository {
   Stream<List<Song>> watchAll();
   Future<void> save(Song song);
   Future<void> delete(String id);
+  Future<Song?> getById(String id);
 }
 
 class HiveSongRepository implements SongRepository {
@@ -42,5 +43,11 @@ class HiveSongRepository implements SongRepository {
   Future<void> delete(String id) async {
     final box = await _open();
     await box.delete(id);
+  }
+
+  @override
+  Future<Song?> getById(String id) async {
+    final box = await _open();
+    return box.get(id);
   }
 }

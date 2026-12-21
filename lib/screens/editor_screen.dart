@@ -16,6 +16,17 @@ const _blankTemplate = '''{title: New Song}
 [F]Chorus [C]line [G]here [Am]
 ''';
 
+const _timelineTemplate = '''{title: New Song (Timeline)}
+{artist: Unknown}
+{key: C}
+{capo: 0}
+
+{comment: Intro}
+[00:00]C  [00:05]Am
+{comment: Verse}
+[00:10]F  [00:15]G  [00:20]C
+''';
+
 class EditorScreen extends StatefulWidget {
   final SongRepository repository;
   final Song? existing;
@@ -97,6 +108,7 @@ class _EditorScreenState extends State<EditorScreen> {
           IconButton(
             onPressed: _save,
             icon: const Icon(Icons.save),
+            tooltip: 'Save',
           ),
         ],
       ),
@@ -109,6 +121,7 @@ class _EditorScreenState extends State<EditorScreen> {
               decoration: const InputDecoration(
                 labelText: 'Title (optional)',
                 border: OutlineInputBorder(),
+                isDense: true,
               ),
             ),
             const SizedBox(height: 8),
@@ -117,14 +130,30 @@ class _EditorScreenState extends State<EditorScreen> {
               decoration: const InputDecoration(
                 labelText: 'Artist (optional)',
                 border: OutlineInputBorder(),
+                isDense: true,
               ),
             ),
             const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: () {
-                _contentController.text = _blankTemplate;
-              },
-              child: const Text('Insert Blank Template'),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      _contentController.text = _blankTemplate;
+                    },
+                    child: const Text('Insert Lyric+Chord Template'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      _contentController.text = _timelineTemplate;
+                    },
+                    child: const Text('Insert Timeline Template'),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             Expanded(

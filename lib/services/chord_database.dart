@@ -5,18 +5,25 @@ class ChordPosition {
   final List<int> frets;
   final List<int> fingers;
   final int baseFret;
+  final List<ChordPosition> alternates;
 
   ChordPosition({
     required this.frets,
     this.fingers = const [],
     this.baseFret = 1,
+    this.alternates = const [],
   });
 
   factory ChordPosition.fromJson(Map<String, dynamic> json) {
     return ChordPosition(
       frets: (json['frets'] as List).map((e) => e as int).toList(),
-      fingers: (json['fingers'] as List?)?.map((e) => e as int).toList() ?? [],
+      fingers:
+          (json['fingers'] as List?)?.map((e) => e as int).toList() ?? [],
       baseFret: json['baseFret'] as int? ?? 1,
+      alternates: (json['alternates'] as List?)
+              ?.map((e) => ChordPosition.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
     );
   }
 }
